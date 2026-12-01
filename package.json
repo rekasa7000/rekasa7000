@@ -9,6 +9,7 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "^1.2.3",
     "@supabase/supabase-js": "^2.101.0",
     "@upstash/redis": "^1.37.0",
     "@vercel/analytics": "^1.6.1",
