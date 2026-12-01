@@ -1,8 +1,9 @@
-import { SPELL_BY_GESTURE, type SpellId } from "./spells";
+import { SIGN, type Gesture } from "./spells";
 
 /**
- * Hand-sign casting from the webcam. MediaPipe's gesture recognizer runs on this device;
- * only the model and its runtime are downloaded. Hold a sign briefly to cast; keep holding to cast again.
+ * Hand signs from the webcam. MediaPipe's gesture recognizer runs on this device; only the model
+ * and its runtime are downloaded. Hold a sign briefly to use it; keep holding to use it again.
+ * What a sign does (which skill, or switching character) is decided by the page.
  */
 
 const VERSION = "1.2.3";
@@ -17,8 +18,7 @@ const MIN_SCORE = 0.55;
 type HandState = "loading" | "watching" | "off" | "denied" | "error";
 
 export interface GestureReading {
-  gesture: string | null;
-  spell: SpellId | null;
+  gesture: Gesture | null;
   progress: number;
 }
 
@@ -26,7 +26,7 @@ export function createHands(
   video: HTMLVideoElement,
   overlay: HTMLCanvasElement,
   cb: {
-    onSpell: (id: SpellId) => void;
+    onSign: (g: Gesture) => void;
     onReading: (r: GestureReading) => void;
     onState: (s: HandState, msg?: string) => void;
   },
@@ -38,7 +38,7 @@ export function createHands(
   let connections: { start: number; end: number }[] = [];
   let lastVideoTime = -1;
   let lastTick = 0;
-  let held: string | null = null;
+  let held: Gesture | null = null;
   let heldFor = 0;
   let nextFire = HOLD;
 
@@ -90,12 +90,12 @@ export function createHands(
     draw(result.landmarks);
 
     // the strongest recognised sign across both hands
-    let best: string | null = null;
+    let best: Gesture | null = null;
     let bestScore = MIN_SCORE;
     for (const list of result.gestures) {
       const g = list[0];
-      if (g && g.categoryName !== "None" && g.score > bestScore && SPELL_BY_GESTURE[g.categoryName]) {
-        best = g.categoryName;
+      if (g && g.score > bestScore && g.categoryName in SIGN) {
+        best = g.categoryName as Gesture;
         bestScore = g.score;
       }
     }
@@ -107,13 +107,12 @@ export function createHands(
     } else if (best) {
       heldFor += dt;
     }
-    const spell = best ? (SPELL_BY_GESTURE[best] ?? null) : null;
-    if (spell && heldFor >= nextFire) {
-      cb.onSpell(spell);
+    if (best && heldFor >= nextFire) {
+      cb.onSign(best);
       nextFire = heldFor + REPEAT;
     }
-    const progress = !spell ? 0 : heldFor < HOLD ? heldFor / HOLD : 1;
-    cb.onReading({ gesture: best, spell, progress });
+    const progress = !best ? 0 : heldFor < HOLD ? heldFor / HOLD : 1;
+    cb.onReading({ gesture: best, progress });
   };
 
   /** stop the camera and the recognizer without reporting a state change */

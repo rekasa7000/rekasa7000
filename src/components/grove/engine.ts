@@ -2,23 +2,41 @@ import * as THREE from "three";
 import { buildArms } from "./arms";
 import { GroveSfx } from "./audio";
 import { Chunk, Debris, Particles } from "./fx";
-import { SPELL, SPELLS, type SpellId } from "./spells";
-import { BARK, FROZEN, LEAF, VS, VoxelTree } from "./tree";
-import { buildWorld, CLEARING, groundAt } from "./world";
+import { CHAR, EVOLVE_VOXELS, FUSION_SECS, fusionName, SKILL, type CharId, type SkillId } from "./spells";
+import { BARK, FROZEN, LEAF, SPECIES, VoxelTree, type SpeciesKey } from "./tree";
+import { buildWorld, CLEARING, groundAt, type Plot } from "./world";
 
 /**
- * Spell Grove: walk the clearing in first person and take a voxel tree apart with spells.
- * Casting comes from outside (voice, hand signs, keys); this file owns the world and the rules.
+ * Spell Grove: walk a clearing in first person and take voxel trees apart with seven characters'
+ * skills. The Elder Tree stands in the middle; a ring of smaller trees surrounds it. Every tree
+ * that dies grows back after a short wait, and can be hit again while it grows. Destroying wood
+ * fills an evolution meter; when it is full, two characters can fuse for a while, and every hand
+ * sign then fires both of their skills at once, harder.
  */
 
-export interface Hud {
+export type TreeLife = "alive" | "dead" | "regrowing";
+
+export interface TargetInfo {
+  name: string;
   integrity: number;
+  life: TreeLife;
+  elder: boolean;
+}
+
+export interface Hud {
+  standing: number;
+  total: number;
+  elder: { integrity: number; life: TreeLife };
   casts: number;
   cleared: number;
   felled: number;
   burning: number;
   frozen: number;
-  cooldown: Record<SpellId, number>;
+  cooldown: Record<SkillId, number>;
+  target: TargetInfo | null;
+  /** 0..1, full means two characters can be fused */
+  meter: number;
+  fusion: { a: CharId; b: CharId; name: string; left: number; cooldown: number[] } | null;
 }
 
 export interface GroveCallbacks {
@@ -26,10 +44,14 @@ export interface GroveCallbacks {
   onToast: (text: string) => void;
   onFlash: (color: string, strength: number) => void;
   onLock: (locked: boolean) => void;
-  /** a number key was pressed; return false to ignore it */
-  onKeyCast: (id: SpellId) => boolean;
-  /** a spell actually went off (it was not cooling down) */
-  onCast: (id: SpellId) => void;
+  /** number keys 1–5 */
+  onKeySlot: (slot: number) => void;
+  /** Q and E */
+  onKeySwitch: (dir: 1 | -1) => void;
+  /** F */
+  onKeyEvolve: () => void;
+  /** a skill went off; `also` is the second skill when fused */
+  onCast: (id: SkillId, also?: SkillId) => void;
 }
 
 type V3 = [number, number, number];
@@ -39,28 +61,61 @@ const FIRE1: V3 = [0.85, 0.06, 0.0];
 const SMOKE0: V3 = [0.16, 0.14, 0.13];
 const SMOKE1: V3 = [0.42, 0.4, 0.38];
 const LILAC: V3 = [0.48, 0.38, 0.85];
+const WATER: V3 = [0.35, 0.7, 1];
+const ICEC: V3 = [0.85, 0.97, 1];
+const SPARK: V3 = [1, 0.95, 0.55];
+const AIR: V3 = [0.95, 0.97, 0.94];
 const LEAFC: V3 = [0.15, 0.4, 0.2];
+const STONE = [0x9f9886, 0x7d766a, 0xb5ad9b, 0x6b4526];
+
+const lin = (hex: number) => {
+  const c = new THREE.Color(hex);
+  return [c.r, c.g, c.b] as V3;
+};
+
+/** the ring of trees around the Elder Tree */
+const RING: SpeciesKey[] = ["oak", "pine", "maple", "birch", "blossom", "pine", "oak", "maple", "birch", "blossom"];
+const CARLOS: [number, number] = [-15, 17];
+
+interface Slot {
+  tree: VoxelTree;
+  life: TreeLife;
+  respawnAt: number;
+  elder: boolean;
+  structT: number;
+}
 
 export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: GroveCallbacks) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+  const coarse = window.matchMedia("(pointer: coarse)").matches;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !coarse, powerPreference: "high-performance" });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, coarse ? 1.25 : 1.6));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.autoClear = false;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(72, 1, 0.05, 1200);
+  const camera = new THREE.PerspectiveCamera(72, 1, 0.05, 1400);
   camera.rotation.order = "YXZ";
 
-  const world = buildWorld(scene);
-  const glowFx = new Particles(scene, 8000, true);
-  const smokeFx = new Particles(scene, 4000, false);
-  const debris = new Debris(scene, 9000);
+  /* ── layout ── */
+
+  const spots: { sp: SpeciesKey; x: number; z: number; elder: boolean }[] = [{ sp: "elder", x: 0, z: 0, elder: true }];
+  RING.forEach((sp, i) => {
+    const a = Math.PI / 2 - Math.PI / RING.length + (i / RING.length) * Math.PI * 2;
+    const r = 27 + (i % 3) * 3.5;
+    spots.push({ sp, x: Math.cos(a) * r, z: Math.sin(a) * r, elder: false });
+  });
+  const plots: Plot[] = spots.map((s) => ({ x: s.x, z: s.z, soil: s.elder ? 11 : 3.2 }));
+
+  const world = buildWorld(scene, plots, CARLOS, coarse ? 2048 : 4096);
+  const glowFx = new Particles(scene, 9000, true);
+  const smokeFx = new Particles(scene, 5000, false);
+  const debris = new Debris(scene, 16000);
   const sfx = new GroveSfx();
   const arms = buildArms();
 
-  const tree = new VoxelTree(scene, {
-    flame(x, y, z, strong) {
+  const fxHooks = {
+    flame(x: number, y: number, z: number, strong: boolean) {
       glowFx.emit(x + rnd(0.12), y + 0.1, z + rnd(0.12), rnd(0.35), 1.4 + Math.random() * 1.6, rnd(0.35), {
         life: 0.65,
         size: strong ? 0.55 : 0.42,
@@ -70,7 +125,7 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
         grav: -2.4,
         drag: 1.2,
       });
-      if (Math.random() < 0.22)
+      if (Math.random() < 0.2)
         smokeFx.emit(x, y + 0.5, z, rnd(0.3), 1 + Math.random(), rnd(0.3), {
           life: 2.6,
           size: 0.6,
@@ -82,17 +137,18 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
           drag: 0.8,
         });
     },
-    ash(x, y, z) {
-      debris.spawn(x, y, z, rnd(0.6), 0.6, rnd(0.6), 0.03, 0.025, 0.02, {
-        life: 2.4,
-        size: 0.5,
-        grav: 2.5,
-        drag: 1.6,
-        glow: 0.9,
-        float: 1,
-        spin: 4,
-      });
-      if (Math.random() < 0.5)
+    ash(x: number, y: number, z: number, size: number) {
+      if (Math.random() < 0.6)
+        debris.spawn(x, y, z, rnd(0.6), 0.6, rnd(0.6), 0.03, 0.025, 0.02, {
+          life: 2.4,
+          size: size * 0.5,
+          grav: 2.5,
+          drag: 1.6,
+          glow: 0.9,
+          float: 1,
+          spin: 4,
+        });
+      if (Math.random() < 0.4)
         glowFx.emit(x, y, z, rnd(0.5), 1.5 + Math.random() * 2, rnd(0.5), {
           life: 1.4,
           size: 0.12,
@@ -102,11 +158,11 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
           drag: 0.6,
         });
     },
-    steam(x, y, z) {
+    steam(x: number, y: number, z: number) {
       if (Math.random() < 0.5)
         smokeFx.emit(x, y, z, rnd(0.3), 1.6, rnd(0.3), {
           life: 1.4,
-          size: 0.4,
+          size: 0.45,
           grow: 2.4,
           c0: [0.9, 0.93, 0.95],
           alpha: 0.5,
@@ -114,7 +170,16 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
           drag: 1,
         });
     },
-  });
+  };
+
+  const slots: Slot[] = spots.map((s, i) => ({
+    tree: new VoxelTree(scene, fxHooks, SPECIES[s.sp], s.x, s.z, 11 + i * 97),
+    life: "alive",
+    respawnAt: 0,
+    elder: s.elder,
+    structT: 0,
+  }));
+  const elder = slots[0];
 
   /* ── shared projectile parts ── */
 
@@ -122,31 +187,37 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
   const edges = new THREE.EdgesGeometry(unit);
   const ringGeo = new THREE.RingGeometry(0.85, 1, 48, 1);
   ringGeo.rotateX(-Math.PI / 2);
+  const basic = (color: number, extra: THREE.MeshBasicMaterialParameters = {}) =>
+    new THREE.MeshBasicMaterial({ color, ...extra });
   const mats = {
-    fireCore: new THREE.MeshBasicMaterial({ color: 0xffe2a0 }),
-    fire: new THREE.MeshBasicMaterial({ color: 0xff6a1f }),
-    ice: new THREE.MeshBasicMaterial({ color: 0xbff0ff }),
-    iceCore: new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    fireCore: basic(0xffe2a0),
+    fire: basic(0xff6a1f),
+    lava: basic(0xff8a3d),
     rock: new THREE.MeshLambertMaterial({ color: 0x3b2f2a }),
-    lava: new THREE.MeshBasicMaterial({ color: 0xff8a3d }),
-    voidCore: new THREE.MeshBasicMaterial({ color: 0x07070c }),
+    stone: new THREE.MeshLambertMaterial({ color: 0x9f9886 }),
+    stoneDark: new THREE.MeshLambertMaterial({ color: 0x6f685c }),
+    ice: basic(0xbff0ff),
+    iceCore: basic(0xffffff),
+    iceBlock: new THREE.MeshLambertMaterial({ color: 0xbfeeff, emissive: 0x2a5a6a, transparent: true, opacity: 0.88 }),
+    water: new THREE.MeshLambertMaterial({ color: 0x3f9fdc, emissive: 0x0d3a5a, transparent: true, opacity: 0.5, depthWrite: false }),
+    air: basic(0xe9f5ee, { transparent: true, opacity: 0.35, depthWrite: false }),
+    ballCore: basic(0xfffbe0),
+    foam: new THREE.MeshLambertMaterial({ color: 0xf3ebdd, emissive: 0x2a2a2a }),
+    blade: basic(0xdff6ff, { transparent: true, opacity: 0.9 }),
+    cloud: new THREE.MeshLambertMaterial({ color: 0x4a5560, transparent: true, opacity: 0.92 }),
+    voidCore: basic(0x07070c),
     voidEdge: new THREE.LineBasicMaterial({ color: 0xb9a4ee }),
-    bolt: new THREE.MeshBasicMaterial({ color: 0xfff6c8 }),
-    boltGlow: new THREE.MeshBasicMaterial({
-      color: 0xffe680,
-      transparent: true,
-      opacity: 0.35,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    }),
-    ring: new THREE.MeshBasicMaterial({
-      color: 0xffb347,
+    plate: basic(0xb9a4ee, { transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }),
+    bolt: basic(0xfff6c8),
+    boltGlow: basic(0xffe680, { transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }),
+    ring: basic(0xffb347, {
       transparent: true,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
     }),
   };
+  const shared = new Set<THREE.Material>(Object.values(mats));
   const cube = (m: THREE.Material, s: number | V3, p: V3 = [0, 0, 0]) => {
     const mesh = new THREE.Mesh(unit, m);
     if (typeof s === "number") mesh.scale.setScalar(s);
@@ -156,12 +227,12 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
   };
 
   // a fixed pool of lights, so adding one never recompiles every material
-  const lights = Array.from({ length: 5 }, () => {
-    const l = new THREE.PointLight(0xffffff, 0, 40, 1.6);
+  const lights = Array.from({ length: 6 }, () => {
+    const l = new THREE.PointLight(0xffffff, 0, 60, 1.6);
     scene.add(l);
     return { l, busy: false, t: 0, dur: 0, peak: 0, flash: false };
   });
-  const fireLight = new THREE.PointLight(0xff7a2a, 0, 36, 1.4);
+  const fireLight = new THREE.PointLight(0xff7a2a, 0, 50, 1.4);
   scene.add(fireLight);
   const takeLight = () => lights.find((x) => !x.busy) ?? null;
   const flash = (p: THREE.Vector3, color: number, peak: number, dur: number) => {
@@ -178,96 +249,183 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
 
   /* ── player ── */
 
-  const player = { x: 0, z: 13.5, yaw: 0, pitch: 0.14, vx: 0, vz: 0, bob: 0 };
+  const EYE = 1.65;
+  const player = { x: 0, z: 24, feet: 0, vy: 0, grounded: true, yaw: 0, pitch: 0.28, vx: 0, vz: 0, bob: 0 };
   const keys = new Set<string>();
   let locked = false;
   let shake = 0;
+  let quakeUntil = 0;
+  let jumpQueued = false;
   let joy: { id: number; x0: number; y0: number; x: number; y: number } | null = null;
   let look: { id: number; x: number; y: number } | null = null;
 
   /* ── state ── */
 
-  const ready = Object.fromEntries(SPELLS.map((s) => [s.id, 0])) as Record<SpellId, number>;
+  const ready = Object.fromEntries(Object.keys(SKILL).map((id) => [id, 0])) as Record<SkillId, number>;
   const stats = { casts: 0, cleared: 0, felled: 0 };
-  let lastAlive = tree.alive;
-  let treeTop = tree.topY();
-  let topTimer = 0;
-  let announcedGone = false;
-  let wasRegrowing = false;
+  let char: CharId = "fire";
+  const hint = { shatter: false };
+  let fusion: { a: CharId; b: CharId; until: number } | null = null;
+  let meter = 0;
+  let meterAnnounced = false;
+  const fusedReady = [0, 0, 0, 0, 0];
+  /** evolved casts hit harder */
+  const power = () => (fusion ? 1.3 : 1);
+  const tornadoes: { x: number; z: number; tx: number; tz: number; t: number; life: number; obj: THREE.Group; tick: number }[] = [];
   const wind = new THREE.Vector3();
   let windHold = 0;
   const timers: { at: number; fn: () => void }[] = [];
   let t = 0;
   const later = (delay: number, fn: () => void) => timers.push({ at: t + delay, fn });
+  const channels: { until: number; every: number; next: number; tick: () => void }[] = [];
+  const channel = (dur: number, every: number, tick: () => void) => channels.push({ until: t + dur, every, next: t, tick });
+  let tagSeq = 1;
 
   interface Bolt {
     pos: THREE.Vector3;
     vel: THREE.Vector3;
     target: THREE.Vector3;
+    grav: number;
     obj: THREE.Object3D;
     light: (typeof lights)[number] | null;
     age: number;
     spin: number;
-    trail: (p: THREE.Vector3, dt: number) => void;
-    hit: (p: THREE.Vector3, id: number) => void;
+    spinAxis?: "y";
+    /** passes through wood instead of stopping, calling `bore` as it goes */
+    pierce?: boolean;
+    bore?: (p: THREE.Vector3, dt: number) => void;
+    maxAge?: number;
+    trail: (p: THREE.Vector3) => void;
+    hit: (p: THREE.Vector3, h: Hit | null) => void;
   }
+  type Hit = { slot: Slot; id: number };
   const bolts: Bolt[] = [];
   const chunks: Chunk[] = [];
-  const transient: { obj: THREE.Object3D; t: number; dur: number; tick: (k: number, obj: THREE.Object3D) => void }[] = [];
-  const hole = { x: 0, y: 0, z: 0, on: false, t: 0, R: 3.4, obj: null as THREE.Group | null };
+  const transient: { obj: THREE.Object3D; t: number; dur: number; tick: (k: number, obj: THREE.Object3D) => void; end?: () => void }[] = [];
+  const hole = {
+    x: 0,
+    y: 0,
+    z: 0,
+    on: false,
+    t: 0,
+    R: 3.4,
+    life: 2.5,
+    ring: 1.5,
+    orbit: false,
+    obj: null as THREE.Group | null,
+  };
+  const waves: { o: THREE.Vector3; dir: THREE.Vector3; s: number; obj: THREE.Group; hit: Set<Slot> }[] = [];
 
   /* ── helpers ── */
 
   const tmp = new THREE.Vector3();
   const tmp2 = new THREE.Vector3();
-  const fwd = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0);
 
   const handWorld = (out: THREE.Vector3) => camera.localToWorld(out.copy(arms.handOffset));
+  const viewDir = () => camera.getWorldDirection(new THREE.Vector3());
+  const flatDir = () => {
+    const d = viewDir();
+    d.y = 0;
+    return d.normalize();
+  };
 
-  /** where a spell should land: the voxel under the crosshair, the tree if you're close, else straight ahead */
-  const aim = () => {
-    const o = camera.position;
-    camera.getWorldDirection(fwd);
-    const out = new THREE.Vector3();
-    if (tree.raycast(o, fwd, 70, out) >= 0) return { point: out, tree: true };
-    const h2 = fwd.x * fwd.x + fwd.z * fwd.z;
-    if (h2 > 1e-4) {
-      const s = -(o.x * fwd.x + o.z * fwd.z) / h2;
-      if (s > 0) {
-        const miss = Math.hypot(o.x + fwd.x * s, o.z + fwd.z * s);
-        const y = o.y + fwd.y * s;
-        if (miss < 6.5 && y > -2 && y < treeTop + 4) {
-          out.set(0, Math.max(1, Math.min(treeTop - 1, y)), 0);
-          // aim at the nearest solid voxel around that height
-          const along = tmp.copy(out).sub(o).normalize();
-          if (tree.raycast(o, along, 70, tmp2) >= 0) out.copy(tmp2);
-          return { point: out, tree: true };
-        }
+  const hitAt = (x: number, y: number, z: number): Hit | null => {
+    for (const s of slots) {
+      const tr = s.tree;
+      if (x < tr.minX || x > tr.maxX || z < tr.minZ || z > tr.maxZ || y > tr.maxY) continue;
+      const id = tr.at(x, y, z);
+      if (id >= 0) return { slot: s, id };
+    }
+    return null;
+  };
+
+  const raycastAll = (o: THREE.Vector3, d: THREE.Vector3, max: number, out: THREE.Vector3): Hit | null => {
+    let best: Hit | null = null;
+    let bestD = Infinity;
+    const p = new THREE.Vector3();
+    for (const s of slots) {
+      const id = s.tree.raycast(o, d, max, p);
+      if (id < 0) continue;
+      const dist = p.distanceToSquared(o);
+      if (dist < bestD) {
+        bestD = dist;
+        best = { slot: s, id };
+        out.copy(p);
       }
     }
-    if (fwd.y < -0.01) {
-      const s = -(o.y - 0.01) / fwd.y;
-      if (s < 50) return { point: out.copy(o).addScaledVector(fwd, s), tree: false };
+    return best;
+  };
+
+  /** highest voxel near a column across every tree */
+  const topAt = (x: number, z: number, rCells: number) => {
+    let best: THREE.Vector3 | null = null;
+    for (const s of slots) {
+      const tr = s.tree;
+      if (x < tr.minX - 2 || x > tr.maxX + 2 || z < tr.minZ - 2 || z > tr.maxZ + 2) continue;
+      const id = tr.topNear(x, z, rCells);
+      if (id < 0) continue;
+      const y = tr.wy(id) + tr.vs / 2;
+      if (!best || y > best.y) best = new THREE.Vector3(tr.wx(id), y, tr.wz(id));
     }
-    return { point: out.copy(o).addScaledVector(fwd, 45), tree: false };
+    return best;
+  };
+
+  interface Aim {
+    point: THREE.Vector3;
+    hit: Hit | null;
+    dir: THREE.Vector3;
+  }
+  /** where a skill should land: the voxel under the crosshair, the nearest tree you're facing, else ahead */
+  const aim = (): Aim => {
+    const o = camera.position;
+    const dir = viewDir();
+    const out = new THREE.Vector3();
+    const hit = raycastAll(o, dir, 90, out);
+    if (hit) return { point: out, hit, dir };
+    let pick: Slot | null = null;
+    let pickY = 0;
+    let bestAngle = Infinity;
+    const h2 = dir.x * dir.x + dir.z * dir.z;
+    if (h2 > 1e-4)
+      for (const s of slots) {
+        const tr = s.tree;
+        const rx = o.x - tr.ox;
+        const rz = o.z - tr.oz;
+        const k = -(rx * dir.x + rz * dir.z) / h2;
+        if (k <= 0) continue;
+        const miss = Math.hypot(rx + dir.x * k, rz + dir.z * k);
+        const y = o.y + dir.y * k;
+        const reach = s.elder ? 10 : 3.8;
+        if (miss > reach || y < -3 || y > tr.topCache + 4) continue;
+        const angle = miss / k;
+        if (angle < bestAngle) {
+          bestAngle = angle;
+          pick = s;
+          pickY = Math.max(0.8, Math.min(tr.topCache - 1, y));
+        }
+      }
+    if (pick) {
+      const target = new THREE.Vector3(pick.tree.ox, pickY, pick.tree.oz);
+      const along = target.clone().sub(o).normalize();
+      const p2 = new THREE.Vector3();
+      const h = raycastAll(o, along, 90, p2);
+      if (h) return { point: p2, hit: h, dir };
+      return { point: target, hit: null, dir };
+    }
+    if (dir.y < -0.01) {
+      const k = -(o.y - groundAt(o.x, o.z) - 0.01) / dir.y;
+      if (k < 60) return { point: out.copy(o).addScaledVector(dir, k), hit: null, dir };
+    }
+    return { point: out.copy(o).addScaledVector(dir, 50), hit: null, dir };
   };
 
   const distToPlayer = (p: THREE.Vector3) => Math.hypot(p.x - player.x, p.z - player.z);
   const addShake = (amount: number, p: THREE.Vector3) => {
-    shake = Math.min(1.6, shake + amount / (1 + distToPlayer(p) * 0.08));
+    shake = Math.min(1.8, shake + amount / (1 + distToPlayer(p) * 0.06));
   };
 
-  const burst = (
-    p: THREE.Vector3,
-    n: number,
-    speed: number,
-    c0: V3,
-    c1: V3,
-    size: number,
-    life: number,
-    grav = 6,
-    additive = true,
-  ) => {
+  const burst = (p: THREE.Vector3, n: number, speed: number, c0: V3, c1: V3, size: number, life: number, grav = 6, additive = true) => {
     const sys = additive ? glowFx : smokeFx;
     for (let i = 0; i < n; i++) {
       tmp2.set(rnd(), rnd(), rnd()).normalize().multiplyScalar(speed * (0.3 + Math.random() * 0.8));
@@ -279,19 +437,19 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
         c1,
         grav,
         drag: 0.9,
-        alpha: additive ? 1 : 0.55,
+        alpha: additive ? 1 : 0.6,
       });
     }
   };
 
-  const smokePuff = (p: THREE.Vector3, n: number, spread: number, size = 0.9) => {
+  const puff = (p: THREE.Vector3, n: number, spread: number, size = 0.9, c0: V3 = SMOKE0, c1: V3 = SMOKE1) => {
     for (let i = 0; i < n; i++)
       smokeFx.emit(p.x + rnd(spread), p.y + rnd(spread * 0.5), p.z + rnd(spread), rnd(1.2), 0.6 + Math.random() * 1.6, rnd(1.2), {
         life: 3,
         size,
         grow: 2.6,
-        c0: SMOKE0,
-        c1: SMOKE1,
+        c0,
+        c1,
         alpha: 0.5,
         grav: -0.7,
         drag: 0.9,
@@ -302,7 +460,7 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
     const m = mats.ring.clone();
     m.color.setHex(color);
     const mesh = new THREE.Mesh(ringGeo, m);
-    mesh.position.set(p.x, Math.max(0.08, groundAt(p.x, p.z) + 0.08), p.z);
+    mesh.position.set(p.x, Math.max(groundAt(p.x, p.z), p.y - 0.5) + 0.08, p.z);
     scene.add(mesh);
     transient.push({
       obj: mesh,
@@ -316,11 +474,12 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
   };
 
   /** turn removed voxels into flying debris, as many as the pool allows */
-  const fling = (ids: number[], from: THREE.Vector3, force: number, reach: number) => {
+  const fling = (tree: VoxelTree, ids: number[], from: THREE.Vector3, force: number, reach: number, bias?: THREE.Vector3) => {
     if (!ids.length) return;
     const budget = Math.min(debris.free, 2600);
     const keep = Math.min(1, budget / ids.length);
     let acc = 0;
+    const size = tree.vs * 0.92;
     for (const id of ids) {
       acc += keep;
       if (acc < 1) continue;
@@ -339,27 +498,68 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
         x,
         y,
         z,
-        tmp.x * sp + rnd(1),
-        tmp.y * sp + force * 0.25 * Math.random(),
-        tmp.z * sp + rnd(1),
+        tmp.x * sp + rnd(1) + (bias ? bias.x * (0.6 + Math.random() * 0.6) : 0),
+        tmp.y * sp + force * 0.25 * Math.random() + (bias ? bias.y * (0.6 + Math.random() * 0.6) : 0),
+        tmp.z * sp + rnd(1) + (bias ? bias.z * (0.6 + Math.random() * 0.6) : 0),
         tree.color[o],
         tree.color[o + 1],
         tree.color[o + 2],
         leafy
-          ? { life: 7, grav: 9, drag: 0.9, float: 0.9, glow: tree.glow[id] }
-          : { life: 9, grav: 18, drag: 0.12, float: 0.05, glow: tree.glow[id] },
+          ? { life: 7, size, grav: 9, drag: 0.9, float: 0.9, glow: tree.glow[id] }
+          : { life: 9, size, grav: 18, drag: 0.12, float: 0.05, glow: tree.glow[id] },
       );
     }
   };
 
-  const crumble = (ids: number[]) => {
+  /* every tree near a point */
+  const near = (p: THREE.Vector3, r: number) => slots.filter((s) => s.tree.touches(p, r));
+
+  const blastAt = (p: THREE.Vector3, r0: number, force: number, bias?: THREE.Vector3) => {
+    const r = r0 * power();
+    let n = 0;
+    for (const s of near(p, r * 1.6)) {
+      const ids = s.tree.blast(p, r);
+      fling(s.tree, ids, p, force, r, bias);
+      n += ids.length;
+    }
+    return n;
+  };
+  const igniteAt = (p: THREE.Vector3, r0: number, chance: number) => {
+    const r = r0 * power();
+    for (const s of near(p, r)) s.tree.igniteSphere(p, r, chance);
+  };
+  const freezeAt = (p: THREE.Vector3, r0: number) => {
+    const r = r0 * power();
+    let n = 0;
+    for (const s of near(p, r)) n += s.tree.freezeSphere(p, r);
+    return n;
+  };
+  const extinguishAt = (p: THREE.Vector3, r: number) => {
+    for (const s of near(p, r)) s.tree.extinguish(p, r);
+  };
+  const shakeNear = (p: THREE.Vector3, r: number, amount: number) => {
+    for (const s of near(p, r)) s.tree.shake(p.x - player.x, p.z - player.z, amount);
+  };
+  /** remove a tube of voxels between two points */
+  const carve = (a: THREE.Vector3, b: THREE.Vector3, r: number, force: number, bias?: THREE.Vector3) => {
+    const len = a.distanceTo(b);
+    const steps = Math.max(1, Math.ceil(len / (r * 0.8)));
+    let n = 0;
+    for (let i = 0; i <= steps; i++) n += blastAt(tmp2.lerpVectors(a, b, i / steps).clone(), r, force, bias);
+    return n;
+  };
+
+  const crumble = (tree: VoxelTree, ids: number[]) => {
+    const size = tree.vs * 0.92;
     for (const id of ids) {
       const o = id * 3;
+      const bark = tree.orig[id] === BARK;
       debris.spawn(tree.wx(id), tree.wy(id), tree.wz(id), rnd(1.2), Math.random(), rnd(1.2), tree.color[o], tree.color[o + 1], tree.color[o + 2], {
         life: 7,
-        grav: tree.orig[id] === BARK ? 18 : 9,
-        drag: tree.orig[id] === BARK ? 0.12 : 0.9,
-        float: tree.orig[id] === BARK ? 0.05 : 0.9,
+        size,
+        grav: bark ? 18 : 9,
+        drag: bark ? 0.12 : 0.9,
+        float: bark ? 0.05 : 0.9,
         glow: tree.glow[id],
       });
       tree.removeCell(id);
@@ -367,7 +567,7 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
   };
 
   /** a piece of tree no longer attached to the ground falls as one body */
-  const fell = (ids: number[]) => {
+  const fell = (tree: VoxelTree, ids: number[]) => {
     let minY = Infinity;
     for (const id of ids) minY = Math.min(minY, tree.cy[id]);
     const pivot = new THREE.Vector3();
@@ -380,8 +580,12 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
       const x = tree.wx(id);
       const y = tree.wy(id);
       const z = tree.wz(id);
-      pos.set([x, y, z], i * 3);
-      col.set([tree.color[id * 3], tree.color[id * 3 + 1], tree.color[id * 3 + 2]], i * 3);
+      pos[i * 3] = x;
+      pos[i * 3 + 1] = y;
+      pos[i * 3 + 2] = z;
+      col[i * 3] = tree.color[id * 3];
+      col[i * 3 + 1] = tree.color[id * 3 + 1];
+      col[i * 3 + 2] = tree.color[id * 3 + 2];
       glo[i] = tree.glow[id];
       centre.x += x;
       centre.y += y;
@@ -393,35 +597,31 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
       }
     });
     centre.divideScalar(ids.length);
-    pivot.set(pivot.x / base, minY * VS, pivot.z / base);
+    pivot.set(pivot.x / base, minY * tree.vs, pivot.z / base);
     const away = centre.clone().sub(pivot);
-    // when the weight sits right over the cut, fall away from the caster
     if (Math.hypot(away.x, away.z) < 0.4) away.set(pivot.x - player.x, 0, pivot.z - player.z);
     for (const id of ids) tree.removeCell(id);
     let chunk: Chunk | null = null;
+    const vs = tree.vs;
     const supported = () => {
       const p = chunk!.group.position;
       if (p.y <= groundAt(p.x, p.z) + 0.15) return true;
       for (let dx = -1; dx <= 1; dx++)
-        for (let dz = -1; dz <= 1; dz++) if (tree.at(p.x + dx * VS, p.y - VS * 0.6, p.z + dz * VS) >= 0) return true;
+        for (let dz = -1; dz <= 1; dz++) if (tree.at(p.x + dx * vs, p.y - vs * 0.6, p.z + dz * vs) >= 0) return true;
       return false;
     };
-    chunk = new Chunk(scene, pivot, away, pos, col, glo, supported);
+    chunk = new Chunk(scene, vs, pivot, away, pos, col, glo, supported);
     chunks.push(chunk);
-    if (ids.length > tree.total * 0.18) {
-      stats.felled++;
-      sfx.timber();
-      cb.onToast(stats.felled === 1 ? "Timber!" : `Timber! That's ${stats.felled} felled.`);
-    }
+    if (ids.length > tree.total * 0.15) sfx.timber();
   };
 
   const landChunk = (c: Chunk) => {
     const n = c.size;
-    const budget = debris.free;
-    const keep = Math.min(1, budget / n);
+    const keep = Math.min(1, debris.free / n);
     let acc = 0;
     const where = new THREE.Vector3();
     let cnt = 0;
+    const size = c.vs * 0.92;
     c.forEachWorld((x, y, z, vx, vy, vz, i) => {
       where.x += x;
       where.z += z;
@@ -439,22 +639,22 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
         c.colors[i * 3],
         c.colors[i * 3 + 1],
         c.colors[i * 3 + 2],
-        { life: 9, grav: 18, drag: 0.25, float: 0.3, glow: c.glows[i] },
+        { life: 9, size, grav: 18, drag: 0.25, float: 0.3, glow: c.glows[i] },
       );
     });
     where.divideScalar(Math.max(1, cnt));
     where.y = 0.3;
-    const big = Math.min(1.6, 0.5 + n / 2500);
+    const big = Math.min(2, 0.5 + n / 3000);
     sfx.boom(big);
     addShake(0.5 * big, where);
-    smokePuff(where, 18 + Math.floor(n / 150), 2.5, 1.1);
+    puff(where, 18 + Math.min(60, Math.floor(n / 150)), 2.5 + big * 2, 1.2);
     world.startle(where.x, where.z, big * 0.6);
     c.dispose();
   };
 
-  /* ── spells ── */
+  /* ── building blocks for skills ── */
 
-  const launch = (o: Omit<Bolt, "age" | "light"> & { lightColor?: number; lightI?: number }) => {
+  const launch = (o: Omit<Bolt, "age" | "light" | "grav"> & { grav?: number; lightColor?: number; lightI?: number }) => {
     const s = o.lightColor !== undefined ? takeLight() : null;
     if (s) {
       s.busy = true;
@@ -463,136 +663,96 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
       s.l.intensity = o.lightI ?? 40;
     }
     scene.add(o.obj);
-    bolts.push({ ...o, age: 0, light: s });
+    bolts.push({ grav: 0, ...o, age: 0, light: s });
   };
 
   const explode = (
     p: THREE.Vector3,
-    o: { r: number; force: number; ignite: number; chance: number; shake: number; boom: number; light: number; color: number; scorch: number },
+    o: { r: number; force: number; ignite?: number; chance?: number; shake: number; boom: number; light: number; color: number; scorch?: number },
   ) => {
-    const ids = tree.blast(p, o.r);
-    fling(ids, p, o.force, o.r);
-    if (o.ignite) tree.igniteSphere(p, o.ignite, o.chance);
+    const n = blastAt(p, o.r, o.force);
+    if (o.ignite) igniteAt(p, o.ignite, o.chance ?? 0.6);
     flash(p, o.color, o.light, 0.35 + o.boom * 0.2);
     addShake(o.shake, p);
     sfx.boom(o.boom);
-    if (o.scorch && p.y < o.r + 1.5) world.scorch(p.x, p.z, o.scorch);
+    if (o.scorch && p.y - groundAt(p.x, p.z) < o.r + 1.5) world.scorch(p.x, p.z, o.scorch);
     world.startle(p.x, p.z, o.boom > 1 ? 1 : 0);
-    tree.shake(p.x - player.x, p.z - player.z, 0.004 * o.force);
-    return ids.length;
+    shakeNear(p, o.r + 2, 0.004 * o.force);
+    return n;
   };
 
-  const fireball = (target: THREE.Vector3) => {
-    const start = handWorld(new THREE.Vector3());
+  /** a column of voxels, stacked up a direction, tapering: rock or ice spikes */
+  const spike = (base: THREE.Vector3, dir: THREE.Vector3, len: number, width: number, colors: THREE.Material[], hold: number, onBreak: (g: THREE.Group) => void) => {
     const g = new THREE.Group();
-    g.add(cube(mats.fireCore, 0.26));
-    for (let i = 0; i < 6; i++) g.add(cube(mats.fire, 0.15, [rnd(0.18), rnd(0.18), rnd(0.18)]));
-    g.position.copy(start);
-    launch({
-      pos: start,
-      vel: target.clone().sub(start).normalize().multiplyScalar(26),
-      target,
+    const segs = Math.max(4, Math.round(len / (width * 0.9)));
+    for (let i = 0; i < segs; i++) {
+      const k = 1 - i / segs;
+      const w = width * (0.35 + 0.65 * k);
+      g.add(cube(colors[i % colors.length], [w, len / segs + 0.02, w], [0, (i + 0.5) * (len / segs), 0]));
+    }
+    g.position.copy(base);
+    g.quaternion.setFromUnitVectors(up, dir);
+    g.scale.set(1, 0.01, 1);
+    scene.add(g);
+    transient.push({
       obj: g,
-      spin: 9,
-      lightColor: 0xff7a2a,
-      lightI: 60,
-      trail: (p) => {
-        for (let i = 0; i < 3; i++)
-          glowFx.emit(p.x + rnd(0.1), p.y + rnd(0.1), p.z + rnd(0.1), rnd(0.4), rnd(0.4) + 0.3, rnd(0.4), {
-            life: 0.45,
-            size: 0.36,
-            grow: 0.2,
-            c0: FIRE0,
-            c1: FIRE1,
-            drag: 2,
-          });
+      t: 0,
+      dur: hold,
+      tick: (k, o) => {
+        const grow = Math.min(1, (k * hold) / 0.14);
+        o.scale.set(1, Math.max(0.01, grow), 1);
       },
-      hit: (p) => {
-        explode(p, { r: 0.95, force: 7, ignite: 2.1, chance: 0.9, shake: 0.12, boom: 0.45, light: 220, color: 0xff7a2a, scorch: 1.4 });
-        burst(p, 45, 6, FIRE0, FIRE1, 0.22, 0.6);
-        smokePuff(p, 6, 0.4, 0.6);
-      },
+      end: () => onBreak(g),
     });
-    sfx.whoosh();
+    return g;
   };
 
-  const meteor = (target: THREE.Vector3) => {
-    camera.getWorldDirection(fwd);
-    fwd.y = 0;
-    fwd.normalize();
-    const right = tmp.set(-fwd.z, 0, fwd.x);
-    const start = target.clone().addScaledVector(fwd, 10).addScaledVector(right, 14);
-    start.y += 44;
-    const g = new THREE.Group();
-    g.add(cube(mats.rock, [1.3, 1.1, 1.2]));
-    g.add(cube(mats.rock, [0.8, 0.8, 0.9], [0.55, 0.35, 0.1]));
-    g.add(cube(mats.rock, [0.7, 0.6, 0.7], [-0.5, -0.3, 0.3]));
-    g.add(cube(mats.lava, [0.35, 0.35, 1.25], [0.2, -0.3, 0]));
-    g.add(cube(mats.lava, [1.32, 0.25, 0.3], [0, 0.2, 0.5]));
-    g.add(cube(mats.fireCore, [0.5, 0.5, 0.5], [-0.2, -0.45, -0.45]));
-    g.scale.setScalar(1.4);
-    g.position.copy(start);
-    launch({
-      pos: start,
-      vel: target.clone().sub(start).normalize().multiplyScalar(36),
-      target,
-      obj: g,
-      spin: 3,
-      lightColor: 0xff8a3d,
-      lightI: 400,
-      trail: (p) => {
-        for (let i = 0; i < 7; i++)
-          glowFx.emit(p.x + rnd(0.7), p.y + rnd(0.7), p.z + rnd(0.7), rnd(1), rnd(1) + 2, rnd(1), {
-            life: 0.7,
-            size: 1.0,
-            grow: 1.8,
-            c0: FIRE0,
-            c1: FIRE1,
-            drag: 1.4,
-          });
-        for (let i = 0; i < 2; i++)
-          smokeFx.emit(p.x + rnd(0.6), p.y + rnd(0.6), p.z + rnd(0.6), rnd(0.5), 1, rnd(0.5), {
-            life: 3.5,
-            size: 1.3,
-            grow: 2.5,
-            c0: [0.1, 0.09, 0.09],
-            c1: SMOKE1,
-            alpha: 0.6,
-            grav: -0.4,
-            drag: 1,
-          });
-      },
-      hit: (p) => {
-        const n = explode(p, {
-          r: 3.3,
-          force: 17,
-          ignite: 5,
-          chance: 0.55,
-          shake: 1.1,
-          boom: 1.6,
-          light: 2500,
-          color: 0xff8a3d,
-          scorch: 6,
+  /** break a voxel spike into falling pieces */
+  const breakSpike = (g: THREE.Group, palette: number[], glow = 0) => {
+    g.updateMatrixWorld();
+    const p = new THREE.Vector3();
+    for (const child of g.children) {
+      child.getWorldPosition(p);
+      const s = (child as THREE.Mesh).scale.x;
+      const n = Math.max(2, Math.round(s * 3));
+      for (let i = 0; i < n; i++) {
+        const c = lin(palette[(Math.random() * palette.length) | 0]);
+        debris.spawn(p.x + rnd(s * 0.4), p.y + rnd(0.3), p.z + rnd(s * 0.4), rnd(1.5), Math.random() * 2, rnd(1.5), c[0], c[1], c[2], {
+          life: 5,
+          size: Math.min(0.5, s * 0.45),
+          glow,
         });
-        burst(p, 160, 14, FIRE0, FIRE1, 0.45, 1.1, 8);
-        smokePuff(p, 40, 2.4, 1.4);
-        ring(p, 0xffb347, 14, 0.7);
-        world.scorch(p.x, p.z, 4);
-        cb.onFlash("#ffb347", 0.25);
-        if (n > 300) world.startle(p.x, p.z, 1.2);
-      },
-    });
-    sfx.whoosh();
-    later(0.25, () => sfx.whoosh());
+      }
+    }
   };
 
-  const lightning = (target: THREE.Vector3) => {
-    const top = tree.topNear(target.x, target.z, 3);
-    const strike = top >= 0 ? new THREE.Vector3(tree.wx(top), tree.wy(top) + VS / 2, tree.wz(top)) : target.clone();
-    if (top < 0) strike.y = groundAt(strike.x, strike.z);
-    // a jagged bolt of thin voxels from the sky to the strike point
+  /** rock or ice falling from the sky onto a point */
+  const drop = (target: THREE.Vector3, size: number, material: THREE.Material, speed: number, onHit: (p: THREE.Vector3) => void) => {
+    const start = target.clone().add(tmp.set(rnd(2), 22 + Math.random() * 6, rnd(2)));
     const g = new THREE.Group();
-    const from = new THREE.Vector3(strike.x + rnd(6), strike.y + 55, strike.z + rnd(6));
+    g.add(cube(material, size));
+    g.add(cube(material, size * 0.6, [size * 0.4, size * 0.3, 0]));
+    g.position.copy(start);
+    launch({
+      pos: start,
+      vel: target.clone().sub(start).normalize().multiplyScalar(speed),
+      target,
+      obj: g,
+      spin: 2,
+      trail: (p) => {
+        if (Math.random() < 0.5)
+          smokeFx.emit(p.x, p.y, p.z, rnd(0.3), 0.5, rnd(0.3), { life: 1, size: size * 0.6, grow: 1.6, c0: [0.8, 0.8, 0.8], alpha: 0.3, drag: 1 });
+      },
+      hit: (p) => onHit(p),
+    });
+  };
+
+  /** the strike of a lightning bolt on the highest voxel near a point */
+  const strike = (x: number, z: number, big = false) => {
+    const top = topAt(x, z, 3);
+    const hitP = top ?? new THREE.Vector3(x, groundAt(x, z), z);
+    const g = new THREE.Group();
+    const from = new THREE.Vector3(hitP.x + rnd(6), hitP.y + 55, hitP.z + rnd(6));
     const segs = 16;
     let prev = from.clone();
     const addSeg = (a: THREE.Vector3, b: THREE.Vector3, w: number) => {
@@ -609,13 +769,10 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
     for (let i = 1; i <= segs; i++) {
       const k = i / segs;
       const jit = (1 - k) * 1.8;
-      const p = from.clone().lerp(strike, k);
+      const p = from.clone().lerp(hitP, k);
       if (i < segs) p.add(tmp.set(rnd(jit), 0, rnd(jit)));
-      addSeg(prev, p, 0.12);
-      if (i > 3 && i < segs - 2 && Math.random() < 0.35) {
-        const fork = p.clone().add(tmp.set(rnd(3), -2 - Math.random() * 3, rnd(3)));
-        addSeg(p, fork, 0.06);
-      }
+      addSeg(prev, p, big ? 0.32 : 0.12);
+      if (i > 3 && i < segs - 2 && Math.random() < 0.35) addSeg(p, p.clone().add(tmp.set(rnd(3), -2 - Math.random() * 3, rnd(3))), 0.06);
       prev = p;
     }
     scene.add(g);
@@ -627,136 +784,1058 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
         o.visible = k < 0.2 || (k > 0.3 && k < 0.45) || (k > 0.6 && k < 0.7);
       },
     });
-    // carve a channel straight down
-    const removed: number[] = [];
-    for (let d = 0; d < 14; d++) {
-      const p = strike.clone();
-      p.y -= d * VS;
-      removed.push(...tree.blast(p, d === 0 ? 1.25 : 0.55));
-      if (d % 3 === 0) tree.igniteSphere(p, 1.5, 0.6);
-    }
-    fling(removed, strike.clone().setY(strike.y - 1.5), 6, 1.5);
-    flash(strike, 0xfff2c0, 1800, 0.35);
-    burst(strike, 90, 9, [1, 1, 0.85], [1, 0.7, 0.2], 0.18, 0.5, 10);
-    smokePuff(strike, 8, 0.6, 0.6);
-    addShake(0.4, strike);
-    cb.onFlash("#fff6d6", 0.6);
+    if (top) {
+      const depth = big ? hitP.y : 4.5;
+      carve(hitP, hitP.clone().setY(Math.max(0.2, hitP.y - depth)), big ? 1.05 : 0.6, big ? 7 : 5);
+      blastAt(hitP, big ? 1.8 : 1.25, 6);
+      for (let d = 0; d < depth; d += 1.2) igniteAt(hitP.clone().setY(hitP.y - d), 1.5, big ? 0.7 : 0.6);
+      if (big) world.scorch(hitP.x, hitP.z, 3);
+    } else world.scorch(hitP.x, hitP.z, big ? 3 : 1.5);
+    flash(hitP, 0xfff2c0, big ? 4000 : 1800, big ? 0.5 : 0.35);
+    burst(hitP, 90, 9, [1, 1, 0.85], [1, 0.7, 0.2], 0.18, 0.5, 10);
+    addShake(big ? 1 : 0.4, hitP);
+    cb.onFlash("#fff6d6", big ? 0.8 : 0.5);
     sfx.thunder();
-    world.startle(strike.x, strike.z, 0.6);
-    tree.shake(strike.x - player.x, strike.z - player.z, 0.02);
-    if (top < 0) world.scorch(strike.x, strike.z, 1.5);
+    if (big) sfx.boom(1.2);
+    world.startle(hitP.x, hitP.z, 0.6);
+    shakeNear(hitP, 3, 0.02);
   };
 
-  const frost = (target: THREE.Vector3) => {
-    const start = handWorld(new THREE.Vector3());
+  /** a short-lived jagged arc of light between two points */
+  const arc = (a: THREE.Vector3, b: THREE.Vector3, w: number, dur = 0.3) => {
     const g = new THREE.Group();
-    g.add(cube(mats.ice, [0.16, 0.16, 0.7]));
-    g.add(cube(mats.iceCore, [0.08, 0.08, 0.9]));
-    g.add(cube(mats.ice, [0.28, 0.28, 0.2], [0, 0, 0.15]));
-    g.position.copy(start);
-    g.lookAt(target);
-    launch({
-      pos: start,
-      vel: target.clone().sub(start).normalize().multiplyScalar(32),
-      target,
-      obj: g,
-      spin: 0,
-      lightColor: 0x9fe3ff,
-      lightI: 40,
-      trail: (p) => {
-        for (let i = 0; i < 2; i++)
-          smokeFx.emit(p.x + rnd(0.1), p.y + rnd(0.1), p.z + rnd(0.1), rnd(0.3), rnd(0.3), rnd(0.3), {
-            life: 0.8,
-            size: 0.12,
-            c0: [0.85, 0.97, 1],
-            alpha: 0.9,
-            grav: 1,
-            drag: 2,
-          });
-      },
-      hit: (p, id) => {
-        if (id >= 0 && tree.state[id] === FROZEN) {
-          // ice on ice: the frozen wood shatters
-          const ids = tree.blast(p, 1.0);
-          fling(ids, p, 8, 1.4);
-          sfx.shatter();
-          burst(p, 50, 7, [0.9, 0.98, 1], [0.5, 0.8, 1], 0.16, 0.8, 9);
-        } else {
-          tree.freezeSphere(p, 2.9);
-          sfx.frost();
-        }
-        burst(p, 70, 5, [1, 1, 1], [0.6, 0.85, 1], 0.14, 1.2, 3);
-        flash(p, 0x9fe3ff, 160, 0.4);
-        tree.shake(p.x - player.x, p.z - player.z, 0.01);
-      },
-    });
-    sfx.whoosh();
+    const segs = Math.max(4, Math.round(a.distanceTo(b) / 1.2));
+    let prev = a.clone();
+    for (let i = 1; i <= segs; i++) {
+      const p = a.clone().lerp(b, i / segs);
+      if (i < segs) p.add(tmp.set(rnd(0.5), rnd(0.5), rnd(0.5)));
+      const len = prev.distanceTo(p);
+      const mid = prev.clone().add(p).multiplyScalar(0.5);
+      const core = cube(mats.bolt, [w, w, len]);
+      core.position.copy(mid);
+      core.lookAt(p);
+      const halo = cube(mats.boltGlow, [w * 4, w * 4, len]);
+      halo.position.copy(mid);
+      halo.lookAt(p);
+      g.add(core, halo);
+      prev = p;
+    }
+    scene.add(g);
+    transient.push({ obj: g, t: 0, dur, tick: (k, o) => (o.visible = k < 0.35 || (k > 0.5 && k < 0.75)) });
   };
 
-  const gust = () => {
-    camera.getWorldDirection(fwd);
-    const dir = new THREE.Vector3(fwd.x, 0, fwd.z).normalize();
-    const side = new THREE.Vector3(-dir.z, 0, dir.x);
-    for (let i = 0; i < 110; i++) {
-      const s = rnd(5);
-      const y = 0.3 + Math.random() * 7;
-      smokeFx.emit(
-        player.x + side.x * s + dir.x * Math.random() * 2,
-        y,
-        player.z + side.z * s + dir.z * Math.random() * 2,
-        dir.x * (20 + Math.random() * 8),
-        0.6,
-        dir.z * (20 + Math.random() * 8),
-        { life: 1.3, size: 0.22, c0: [0.95, 0.92, 0.85], alpha: 0.55, drag: 0 },
+  /** a point in a tree's crown to aim at, or its trunk if the crown is gone */
+  const treePoint = (s: Slot) => {
+    const top = s.tree.topNear(s.tree.ox, s.tree.oz, 5);
+    if (top < 0) return new THREE.Vector3(s.tree.ox, 1, s.tree.oz);
+    return new THREE.Vector3(s.tree.wx(top), Math.max(1, s.tree.wy(top) - (s.elder ? 6 : 2)), s.tree.wz(top));
+  };
+
+  /** a stream from the hand to wherever you're looking, for a short while */
+  const stream = (dur: number, range: number, c0: V3, c1: V3, size: number, additive: boolean, onPoint: (p: THREE.Vector3, dir: THREE.Vector3, tick: number) => void) => {
+    let tick = 0;
+    channel(dur, 0.06, () => {
+      const a = aim();
+      const h = handWorld(new THREE.Vector3());
+      const to = a.point.clone();
+      const dist = h.distanceTo(to);
+      const dir = to.clone().sub(h).normalize();
+      const reach = Math.min(dist, range);
+      const sys = additive ? glowFx : smokeFx;
+      for (let i = 0; i < 14; i++) {
+        const sp = 24 + Math.random() * 6;
+        sys.emit(h.x + rnd(0.05), h.y + rnd(0.05), h.z + rnd(0.05), dir.x * sp + rnd(1.5), dir.y * sp + rnd(1.5), dir.z * sp + rnd(1.5), {
+          life: reach / sp,
+          size,
+          grow: 3,
+          c0,
+          c1,
+          drag: 0.2,
+          alpha: additive ? 1 : 0.8,
+        });
+      }
+      if (dist <= range) onPoint(to, dir, tick);
+      tick++;
+    });
+  };
+
+  /* ── the skills ── */
+
+  const SKILLS: Record<SkillId, (a: Aim) => void> = {
+    /* fire */
+    fireball(a) {
+      const start = handWorld(new THREE.Vector3());
+      const g = new THREE.Group();
+      g.add(cube(mats.fireCore, 0.26));
+      for (let i = 0; i < 6; i++) g.add(cube(mats.fire, 0.15, [rnd(0.18), rnd(0.18), rnd(0.18)]));
+      g.position.copy(start);
+      launch({
+        pos: start,
+        vel: a.point.clone().sub(start).normalize().multiplyScalar(28),
+        target: a.point,
+        obj: g,
+        spin: 9,
+        lightColor: 0xff7a2a,
+        lightI: 60,
+        trail: (p) => {
+          for (let i = 0; i < 3; i++)
+            glowFx.emit(p.x + rnd(0.1), p.y + rnd(0.1), p.z + rnd(0.1), rnd(0.4), rnd(0.4) + 0.3, rnd(0.4), {
+              life: 0.45,
+              size: 0.36,
+              grow: 0.2,
+              c0: FIRE0,
+              c1: FIRE1,
+              drag: 2,
+            });
+        },
+        hit: (p) => {
+          explode(p, { r: 1, force: 7, ignite: 2.2, chance: 0.9, shake: 0.12, boom: 0.45, light: 220, color: 0xff7a2a, scorch: 1.4 });
+          burst(p, 45, 6, FIRE0, FIRE1, 0.22, 0.6);
+          puff(p, 6, 0.4, 0.6);
+        },
+      });
+      sfx.whoosh();
+    },
+    meteor(a) {
+      const f = flatDir();
+      const right = new THREE.Vector3(-f.z, 0, f.x);
+      const start = a.point.clone().addScaledVector(f, 12).addScaledVector(right, 16);
+      start.y += 55;
+      const g = new THREE.Group();
+      g.add(cube(mats.rock, [1.3, 1.1, 1.2]));
+      g.add(cube(mats.rock, [0.8, 0.8, 0.9], [0.55, 0.35, 0.1]));
+      g.add(cube(mats.rock, [0.7, 0.6, 0.7], [-0.5, -0.3, 0.3]));
+      g.add(cube(mats.lava, [0.35, 0.35, 1.25], [0.2, -0.3, 0]));
+      g.add(cube(mats.lava, [1.32, 0.25, 0.3], [0, 0.2, 0.5]));
+      g.add(cube(mats.fireCore, [0.5, 0.5, 0.5], [-0.2, -0.45, -0.45]));
+      g.scale.setScalar(1.7);
+      g.position.copy(start);
+      launch({
+        pos: start,
+        vel: a.point.clone().sub(start).normalize().multiplyScalar(40),
+        target: a.point,
+        obj: g,
+        spin: 3,
+        lightColor: 0xff8a3d,
+        lightI: 500,
+        trail: (p) => {
+          for (let i = 0; i < 8; i++)
+            glowFx.emit(p.x + rnd(0.8), p.y + rnd(0.8), p.z + rnd(0.8), rnd(1), rnd(1) + 2, rnd(1), {
+              life: 0.7,
+              size: 1.1,
+              grow: 1.8,
+              c0: FIRE0,
+              c1: FIRE1,
+              drag: 1.4,
+            });
+          for (let i = 0; i < 2; i++)
+            smokeFx.emit(p.x + rnd(0.6), p.y + rnd(0.6), p.z + rnd(0.6), rnd(0.5), 1, rnd(0.5), {
+              life: 3.5,
+              size: 1.4,
+              grow: 2.5,
+              c0: [0.1, 0.09, 0.09],
+              c1: SMOKE1,
+              alpha: 0.6,
+              grav: -0.4,
+              drag: 1,
+            });
+        },
+        hit: (p) => {
+          explode(p, { r: 3.6, force: 18, ignite: 5.2, chance: 0.55, shake: 1.2, boom: 1.7, light: 2800, color: 0xff8a3d, scorch: 7 });
+          burst(p, 170, 14, FIRE0, FIRE1, 0.45, 1.1, 8);
+          puff(p, 40, 2.6, 1.5);
+          ring(p, 0xffb347, 16, 0.7);
+          debris.impulse(p.x, p.y, p.z, 9, 14);
+          cb.onFlash("#ffb347", 0.25);
+          world.startle(p.x, p.z, 1.2);
+        },
+      });
+      sfx.whoosh();
+      later(0.3, () => sfx.whoosh());
+    },
+    flamethrower() {
+      sfx.whoosh();
+      stream(1.6, 24, FIRE0, FIRE1, 0.35, true, (p, dir, tick) => {
+        igniteAt(p, 1.3, 0.55);
+        if (tick % 3 === 0) blastAt(p, 0.38, 4, dir.clone().multiplyScalar(3));
+        if (tick % 2 === 0) burst(p, 6, 3, FIRE0, FIRE1, 0.25, 0.5, -2);
+      });
+    },
+    eruption(a) {
+      const x = a.point.x;
+      const z = a.point.z;
+      const g0 = groundAt(x, z);
+      const lift = new THREE.Vector3(0, 13, 0);
+      for (let k = 0; k < 10; k++)
+        later(k * 0.05, () => {
+          const p = new THREE.Vector3(x, g0 + 0.4 + k * 1.1, z);
+          blastAt(p, 1.55, 12, lift);
+          igniteAt(p, 2.5, 0.6);
+          for (let i = 0; i < 10; i++)
+            glowFx.emit(x + rnd(0.8), p.y, z + rnd(0.8), rnd(2), 10 + Math.random() * 8, rnd(2), {
+              life: 1,
+              size: 0.5,
+              grow: 1.5,
+              c0: [1, 0.55, 0.1],
+              c1: [0.7, 0.05, 0],
+              grav: 10,
+              drag: 0.4,
+            });
+        });
+      for (let i = 0; i < 26; i++) {
+        const c = Math.random() < 0.5 ? lin(0xff6a1f) : lin(0xffb347);
+        debris.spawn(x + rnd(0.6), g0 + 0.5, z + rnd(0.6), rnd(6), 12 + Math.random() * 10, rnd(6), c[0], c[1], c[2], {
+          life: 5,
+          size: 0.35,
+          glow: 1.2,
+        });
+      }
+      const p = new THREE.Vector3(x, g0, z);
+      world.scorch(x, z, 4.5);
+      ring(p, 0xff6a1f, 9, 0.6);
+      flash(p.clone().setY(g0 + 2), 0xff6a1f, 1500, 0.6);
+      addShake(0.8, p);
+      sfx.boom(1.2);
+      puff(p, 20, 1.6, 1.2);
+      world.startle(x, z, 0.8);
+    },
+    inferno(a) {
+      const p = a.point.clone();
+      igniteAt(p, 6, 0.85);
+      igniteAt(p.clone().add(tmp.set(0, 4, 0)), 5, 0.8);
+      later(0.35, () => igniteAt(p, 7, 0.6));
+      blastAt(p, 1.3, 6);
+      let k = 0;
+      channel(1.4, 0.05, () => {
+        k++;
+        for (let i = 0; i < 26; i++) {
+          const ang = Math.random() * Math.PI * 2;
+          const r = 1 + Math.random() * 4;
+          glowFx.emit(p.x + Math.cos(ang) * r, p.y - 2 + Math.random() * 3, p.z + Math.sin(ang) * r, rnd(0.5), 5 + Math.random() * 5, rnd(0.5), {
+            life: 1,
+            size: 0.9,
+            grow: 1.4,
+            c0: FIRE0,
+            c1: FIRE1,
+            grav: -2,
+            drag: 0.8,
+          });
+        }
+        if (k % 6 === 0) puff(p.clone().add(tmp.set(0, 4, 0)), 4, 2, 1.3);
+      });
+      flash(p, 0xff6a1f, 1800, 1.2);
+      sfx.boom(0.8);
+      sfx.whoosh();
+      cb.onFlash("#ff6a1f", 0.15);
+    },
+
+    /* earth */
+    rockfall(a) {
+      for (let i = 0; i < 14; i++)
+        later(i * 0.08, () => {
+          const target = a.point.clone().add(tmp.set(rnd(4), rnd(1.5), rnd(4)));
+          const size = 0.6 + Math.random() * 0.6;
+          drop(target, size, Math.random() < 0.5 ? mats.stone : mats.stoneDark, 30, (p) => {
+            blastAt(p, 0.95 * (size + 0.3), 9);
+            breakRock(p, size);
+            if (i % 3 === 0) sfx.boom(0.35);
+            else sfx.crunch();
+            addShake(0.12, p);
+          });
+        });
+    },
+    boulder(a) {
+      const start = handWorld(new THREE.Vector3());
+      const g = new THREE.Group();
+      g.add(cube(mats.stone, [1.2, 1.1, 1.2]));
+      g.add(cube(mats.stoneDark, [0.8, 0.8, 0.9], [0.45, 0.3, 0.1]));
+      g.add(cube(mats.stone, [0.7, 0.7, 0.7], [-0.4, -0.25, 0.3]));
+      g.position.copy(start);
+      const grav = 14;
+      const T = Math.max(0.35, start.distanceTo(a.point) / 24);
+      const vel = a.point.clone().sub(start).divideScalar(T);
+      vel.y += 0.5 * grav * T;
+      launch({
+        pos: start,
+        vel,
+        target: a.point,
+        grav,
+        obj: g,
+        spin: 5,
+        trail: (p) => {
+          if (Math.random() < 0.4) smokeFx.emit(p.x, p.y, p.z, 0, 0.3, 0, { life: 0.8, size: 0.4, grow: 2, c0: [0.6, 0.55, 0.5], alpha: 0.3 });
+        },
+        hit: (p) => {
+          explode(p, { r: 2.1, force: 15, shake: 0.5, boom: 0.9, light: 0, color: 0xffffff });
+          breakRock(p, 1.6);
+          puff(p, 12, 1.2, 1);
+        },
+      });
+    },
+    spikes(a) {
+      const centre = new THREE.Vector3(a.point.x, groundAt(a.point.x, a.point.z), a.point.z);
+      const offs: [number, number][] = [
+        [0, 0],
+        [1.7, 0.4],
+        [-1.6, 0.8],
+        [0.5, -1.7],
+        [-0.6, 1.8],
+      ];
+      offs.forEach(([ox, oz], i) =>
+        later(i * 0.07, () => {
+          const base = centre.clone().add(tmp.set(ox, -0.4, oz));
+          const dir = new THREE.Vector3(-ox * 0.15 + rnd(0.1), 1, -oz * 0.15 + rnd(0.1)).normalize();
+          const len = 6 + Math.random() * 2.5;
+          const tip = base.clone().addScaledVector(dir, len);
+          carve(base, tip, 0.75, 7, new THREE.Vector3(0, 6, 0));
+          spike(base, dir, len, 1.3, [mats.stone, mats.stoneDark], 3.5, (g) => breakSpike(g, STONE));
+          puff(base.clone().setY(base.y + 0.5), 5, 0.8, 0.9, [0.45, 0.38, 0.3], [0.6, 0.55, 0.5]);
+          sfx.crunch();
+        }),
       );
-    }
-    const delay = Math.max(0.1, Math.hypot(player.x, player.z) / 24 - 0.2);
-    later(delay, () => {
-      const ids = tree.strip(dir.x, dir.z, 2400);
-      for (const id of ids) {
-        const o = id * 3;
-        debris.spawn(
-          tree.wx(id),
-          tree.wy(id),
-          tree.wz(id),
-          dir.x * (6 + Math.random() * 6) + rnd(2),
-          1.5 + Math.random() * 3,
-          dir.z * (6 + Math.random() * 6) + rnd(2),
-          tree.color[o],
-          tree.color[o + 1],
-          tree.color[o + 2],
-          { life: 10, size: 0.8, grav: 4, drag: 1.2, float: 1, glow: tree.glow[id], spin: 9 },
+      addShake(0.5, centre);
+      sfx.boom(0.7);
+      world.startle(centre.x, centre.z, 0.5);
+    },
+    fissure(a) {
+      const dir = new THREE.Vector3(a.point.x - player.x, 0, a.point.z - player.z);
+      const dist = Math.min(45, dir.length() + 6);
+      dir.normalize();
+      const start = new THREE.Vector3(player.x, 0, player.z).addScaledVector(dir, 1.5);
+      const steps = Math.ceil(dist / 0.7);
+      const push = dir.clone().multiplyScalar(3).setY(3);
+      for (let i = 0; i < steps; i++)
+        later(i * 0.022, () => {
+          const p = start.clone().addScaledVector(dir, i * 0.7);
+          const g = groundAt(p.x, p.z);
+          world.scorch(p.x, p.z, 0.9);
+          if (i % 2 === 0 && i * 0.7 > 3) puff(p.clone().setY(g + 0.3), 2, 0.4, 0.6, [0.45, 0.38, 0.3], [0.6, 0.55, 0.5]);
+          // a slab cut through any trunk in the way
+          blastAt(p.clone().setY(g + 0.7), 0.8, 5, push);
+          blastAt(p.clone().setY(g + 1.5), 0.8, 5, push);
+          if (i % 4 === 0) addShake(0.08, p);
+        });
+      sfx.rumble(1.2);
+      sfx.crunch();
+    },
+    quake() {
+      quakeUntil = t + 2.4;
+      sfx.rumble(2.4);
+      let tick = 0;
+      channel(2.4, 0.2, () => {
+        tick++;
+        for (const s of slots) {
+          const tr = s.tree;
+          if (Math.hypot(tr.ox - player.x, tr.oz - player.z) > 48) continue;
+          // cracks in the roots and a shower of leaves: it wears trees down, it does not flatten them
+          const cracks = s.elder ? 5 : tick % 2;
+          for (let c = 0; c < cracks; c++) {
+            const id = tr.randomBarkBelow(s.elder ? 3.5 : 1.5);
+            if (id < 0) continue;
+            const p = new THREE.Vector3(tr.wx(id), tr.wy(id), tr.wz(id));
+            fling(tr, tr.blast(p, s.elder ? 0.65 : 0.35), p, 4, 0.6);
+          }
+          const leaves = tr.strip(0, 0, s.elder ? 200 : 40, 0.012);
+          for (const id of leaves) {
+            const o = id * 3;
+            debris.spawn(tr.wx(id), tr.wy(id), tr.wz(id), rnd(0.8), -0.5, rnd(0.8), tr.color[o], tr.color[o + 1], tr.color[o + 2], {
+              life: 8,
+              size: tr.vs * 0.8,
+              grav: 4,
+              drag: 1.4,
+              float: 1,
+              glow: tr.glow[id],
+            });
+          }
+          tr.shake(rnd(), rnd(), 0.05);
+        }
+        for (let i = 0; i < 8; i++) {
+          const ang = Math.random() * Math.PI * 2;
+          const r = 3 + Math.random() * 25;
+          const x = player.x + Math.cos(ang) * r;
+          const z = player.z + Math.sin(ang) * r;
+          smokeFx.emit(x, groundAt(x, z) + 0.2, z, rnd(0.6), 0.8, rnd(0.6), {
+            life: 1.6,
+            size: 0.35,
+            grow: 2,
+            c0: [0.45, 0.38, 0.3],
+            c1: [0.6, 0.55, 0.5],
+            alpha: 0.35,
+            grav: -0.3,
+            drag: 1,
+          });
+        }
+        debris.impulse(player.x, 0, player.z, 40, 3);
+        if (tick % 3 === 0) world.startle(player.x, player.z, 0.4);
+      });
+    },
+
+    /* gravity */
+    repulse(a) {
+      const p = a.point;
+      const push = a.dir.clone().multiplyScalar(16);
+      blastAt(p, 1.9, 20, push);
+      for (const s of near(p, 6)) {
+        const ids = s.tree.strip(a.dir.x, a.dir.z, 700, 0.3);
+        fling(s.tree, ids, p, 4, 6, a.dir.clone().multiplyScalar(12).setY(3));
+        s.tree.shake(a.dir.x, a.dir.z, 0.12);
+      }
+      debris.impulse(player.x + a.dir.x * 12, 1, player.z + a.dir.z * 12, 16, 16, a.dir);
+      const h = handWorld(new THREE.Vector3());
+      for (let i = 0; i < 60; i++)
+        glowFx.emit(h.x, h.y, h.z, a.dir.x * 30 + rnd(4), a.dir.y * 30 + rnd(4), a.dir.z * 30 + rnd(4), {
+          life: 0.5,
+          size: 0.14,
+          c0: LILAC,
+          c1: [0.1, 0.05, 0.25],
+          drag: 0.5,
+        });
+      ring(p, 0xb9a4ee, 6, 0.5);
+      flash(p, 0xb9a4ee, 500, 0.3);
+      addShake(0.3, p);
+      sfx.voidPop();
+      sfx.whoosh();
+    },
+    crush(a) {
+      const x = a.point.x;
+      const z = a.point.z;
+      const top = topAt(x, z, 4);
+      const y0 = (top ? top.y : a.point.y) + 2;
+      const g0 = groundAt(x, z);
+      const plate = cube(mats.plate, [5, 0.4, 5], [x, y0, z]);
+      scene.add(plate);
+      const down = new THREE.Vector3(0, -16, 0);
+      const dur = 0.75;
+      transient.push({
+        obj: plate,
+        t: 0,
+        dur,
+        tick: (k, o) => {
+          o.position.y = y0 + (g0 + 0.2 - y0) * k * k;
+        },
+        end: () => {
+          const p = new THREE.Vector3(x, g0, z);
+          ring(p, 0xb9a4ee, 10, 0.6);
+          addShake(0.9, p);
+          sfx.boom(1.1);
+          puff(p, 20, 2.5, 1.1);
+          debris.impulse(x, g0, z, 8, 9);
+          world.startle(x, z, 0.8);
+        },
+      });
+      const steps = Math.ceil((y0 - g0) / 0.9);
+      for (let i = 0; i <= steps; i++)
+        later(dur * Math.pow(i / steps, 0.5), () => {
+          const p = new THREE.Vector3(x, y0 - i * 0.9, z);
+          blastAt(p, 2.2, 8, down);
+        });
+      sfx.voidOpen();
+    },
+    lift(a) {
+      const p = a.point.clone();
+      const tag = (tagSeq = (tagSeq % 60000) + 1);
+      for (const s of near(p, 2.5)) {
+        const ids: number[] = [];
+        s.tree.sphere(p, 2.5, (id, d) => {
+          if (d < 2.5 * (0.8 + Math.random() * 0.3)) ids.push(id);
+        });
+        const size = s.tree.vs * 0.92;
+        for (const id of ids) {
+          const o = id * 3;
+          debris.spawn(s.tree.wx(id), s.tree.wy(id), s.tree.wz(id), rnd(0.6), 1.5 + Math.random(), rnd(0.6), s.tree.color[o], s.tree.color[o + 1], s.tree.color[o + 2], {
+            life: 9,
+            size,
+            grav: -1.6,
+            drag: 1.8,
+            glow: 0.25,
+            tag,
+          });
+          s.tree.removeCell(id);
+        }
+      }
+      burst(p, 50, 3, LILAC, [0.1, 0.05, 0.25], 0.14, 1.2, -1);
+      sfx.voidOpen();
+      later(1.5, () => {
+        debris.slam(tag, -16, 42);
+        sfx.whoosh();
+        later(0.45, () => {
+          const g = new THREE.Vector3(p.x, groundAt(p.x, p.z), p.z);
+          sfx.boom(0.9);
+          addShake(0.6, g);
+          puff(g, 14, 2, 1);
+          world.startle(p.x, p.z, 0.6);
+        });
+      });
+    },
+    blackhole(a) {
+      orb(a.point, 15, () => openHole(a.point, false));
+    },
+    singularity(a) {
+      orb(a.point, 11, () => openHole(a.point, true));
+    },
+
+    /* water */
+    torrent() {
+      sfx.splash();
+      stream(1.5, 26, WATER, [0.8, 0.9, 1], 0.28, false, (p, dir, tick) => {
+        extinguishAt(p, 1.8);
+        blastAt(p, 0.45, 7, dir.clone().multiplyScalar(6));
+        if (tick % 2 === 0) burst(p, 8, 4, [0.9, 0.95, 1], WATER, 0.16, 0.6, 9, false);
+      });
+    },
+    tidal() {
+      const dir = flatDir();
+      const g = new THREE.Group();
+      for (let i = -13; i <= 13; i++) {
+        const h = 2.2 + Math.random() * 0.8;
+        g.add(cube(mats.water, [1.02, h, 1.8], [i, h / 2, 0]));
+        g.add(cube(mats.foam, [1.04, 0.35, 0.8], [i, h + 0.1, -0.3]));
+      }
+      for (const c of g.children) c.userData.y = c.position.y;
+      g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), dir);
+      const o = new THREE.Vector3(player.x, 0, player.z).addScaledVector(dir, 2);
+      g.position.copy(o);
+      scene.add(g);
+      waves.push({ o, dir, s: 0, obj: g, hit: new Set() });
+      sfx.gust();
+      sfx.splash();
+    },
+    geyser(a) {
+      const x = a.point.x;
+      const z = a.point.z;
+      const g0 = groundAt(x, z);
+      const lift = new THREE.Vector3(0, 15, 0);
+      for (let k = 0; k < 16; k++)
+        later(k * 0.035, () => {
+          const p = new THREE.Vector3(x, g0 + 0.4 + k * 0.85, z);
+          blastAt(p, 1.3, 11, lift);
+          extinguishAt(p, 2.5);
+        });
+      channel(1.8, 0.04, () => {
+        for (let i = 0; i < 18; i++)
+          smokeFx.emit(x + rnd(0.7), g0 + 0.2, z + rnd(0.7), rnd(1.6), 14 + Math.random() * 8, rnd(1.6), {
+            life: 1.6,
+            size: 0.3,
+            grow: 1.5,
+            c0: [0.85, 0.93, 1],
+            c1: WATER,
+            alpha: 0.8,
+            grav: 11,
+            drag: 0.3,
+          });
+      });
+      ring(new THREE.Vector3(x, g0, z), 0x4fb0e8, 7, 0.6);
+      addShake(0.6, a.point);
+      sfx.boom(0.7);
+      sfx.splash();
+    },
+    blade(a) {
+      const start = handWorld(new THREE.Vector3());
+      const g = new THREE.Group();
+      g.add(cube(mats.blade, [1.9, 0.06, 0.5]));
+      g.add(cube(mats.blade, [0.5, 0.06, 1.9]));
+      g.add(cube(mats.iceCore, [0.4, 0.08, 0.4]));
+      g.position.copy(start);
+      launch({
+        pos: start,
+        vel: a.point.clone().sub(start).normalize().multiplyScalar(34),
+        target: a.point,
+        obj: g,
+        spin: 22,
+        spinAxis: "y",
+        lightColor: 0x4fb0e8,
+        lightI: 40,
+        trail: (p) => {
+          for (let i = 0; i < 2; i++)
+            smokeFx.emit(p.x + rnd(0.5), p.y, p.z + rnd(0.5), rnd(0.5), rnd(0.2), rnd(0.5), {
+              life: 0.6,
+              size: 0.12,
+              c0: [0.85, 0.95, 1],
+              alpha: 0.8,
+              grav: 6,
+            });
+        },
+        hit: (p) => {
+          const dir = a.dir.clone().setY(0).normalize();
+          const side = new THREE.Vector3(-dir.z, 0.3, dir.x).multiplyScalar(4);
+          for (const s of near(p, 4.5)) fling(s.tree, s.tree.slice(p, 4.5, 0.33), p, 3, 4, side);
+          burst(p, 60, 7, [0.9, 0.97, 1], WATER, 0.16, 0.7, 9, false);
+          shakeNear(p, 4, 0.04);
+          sfx.shatter();
+          sfx.splash();
+        },
+      });
+      sfx.whoosh();
+    },
+    monsoon(a) {
+      const x = a.point.x;
+      const z = a.point.z;
+      const top = topAt(x, z, 4);
+      const cy = Math.max((top?.y ?? 0) + 7, 18);
+      const cloud = new THREE.Group();
+      for (let i = 0; i < 16; i++)
+        cloud.add(cube(mats.cloud, [2 + Math.random() * 3, 1.2 + Math.random(), 2 + Math.random() * 3], [rnd(6), rnd(0.6), rnd(6)]));
+      cloud.position.set(x, cy, z);
+      cloud.scale.setScalar(0.01);
+      scene.add(cloud);
+      const dur = 5;
+      transient.push({
+        obj: cloud,
+        t: 0,
+        dur,
+        tick: (k, o) => {
+          const sc = k < 0.1 ? k / 0.1 : k > 0.88 ? (1 - k) / 0.12 : 1;
+          o.scale.setScalar(Math.max(0.01, sc));
+          o.rotation.y = k * 0.6;
+        },
+      });
+      let k = 0;
+      channel(dur - 0.4, 0.05, () => {
+        k++;
+        for (let i = 0; i < 40; i++)
+          smokeFx.emit(x + rnd(8), cy - 0.5, z + rnd(8), 0, -26, 0, { life: cy / 26, size: 0.09, c0: [0.75, 0.85, 1], alpha: 0.6, drag: 0 });
+        for (let i = 0; i < 4; i++) {
+          const px = x + rnd(8);
+          const pz = z + rnd(8);
+          smokeFx.emit(px, groundAt(px, pz) + 0.1, pz, rnd(1), 1.5, rnd(1), { life: 0.4, size: 0.15, c0: [0.85, 0.92, 1], alpha: 0.7, grav: 8 });
+        }
+        if (k % 5 === 0) {
+          for (let y = 2; y < cy; y += 5) extinguishAt(new THREE.Vector3(x, y, z), 9);
+          for (const sl of near(new THREE.Vector3(x, cy / 2, z), 9)) {
+            const tr = sl.tree;
+            for (const id of tr.strip(0, 0, sl.elder ? 160 : 50, 0.02)) {
+              const o = id * 3;
+              debris.spawn(tr.wx(id), tr.wy(id), tr.wz(id), rnd(0.5), -6, rnd(0.5), tr.color[o], tr.color[o + 1], tr.color[o + 2], {
+                life: 7,
+                size: tr.vs * 0.85,
+                grav: 12,
+                drag: 0.6,
+                float: 0.4,
+              });
+            }
+          }
+        }
+      });
+      sfx.rumble(1.2);
+      sfx.splash();
+    },
+
+    /* lightning */
+    chain(a) {
+      const h = handWorld(new THREE.Vector3());
+      const first = a.hit?.slot ?? null;
+      const from = first ? new THREE.Vector3(first.tree.ox, 0, first.tree.oz) : a.point.clone();
+      const others = slots
+        .filter((sl) => sl !== first && sl.life !== "dead")
+        .sort((p, q) => Math.hypot(p.tree.ox - from.x, p.tree.oz - from.z) - Math.hypot(q.tree.ox - from.x, q.tree.oz - from.z))
+        .slice(0, 4);
+      const points = [a.point.clone(), ...others.map(treePoint)];
+      let prev = h;
+      points.forEach((pt, i) => {
+        const a0 = prev.clone();
+        later(i * 0.13, () => {
+          arc(a0, pt, i === 0 ? 0.12 : 0.1);
+          const fall = 1 - i * 0.12;
+          blastAt(pt, 1 * fall, 7);
+          igniteAt(pt, 1.7, 0.6);
+          burst(pt, 40, 7, SPARK, [1, 0.7, 0.2], 0.14, 0.5, 8);
+          flash(pt, 0xfff2c0, 700, 0.25);
+          shakeNear(pt, 3, 0.015);
+          if (i === 0) sfx.thunder();
+          else sfx.crunch();
+        });
+        prev = pt;
+      });
+      cb.onFlash("#fff6d6", 0.25);
+    },
+    thunderclap() {
+      const p = new THREE.Vector3(player.x, player.feet + 1, player.z);
+      ring(p, 0xffe14d, 13, 0.6);
+      flash(p.clone().setY(p.y + 2), 0xfff6c8, 1200, 0.4);
+      burst(p, 120, 14, SPARK, [1, 0.7, 0.2], 0.14, 0.6, 2);
+      cb.onFlash("#fff6d6", 0.35);
+      sfx.thunder();
+      sfx.boom(0.9);
+      addShake(0.8, p);
+      debris.impulse(player.x, player.feet + 0.5, player.z, 15, 22);
+      for (const sl of slots) {
+        const tr = sl.tree;
+        const dx = tr.ox - player.x;
+        const dz = tr.oz - player.z;
+        const d = Math.hypot(dx, dz) - tr.trunkRadius;
+        if (d > 13) continue;
+        const k = 1 - Math.max(0, d) / 13;
+        const dir = new THREE.Vector3(dx, 0, dz).normalize();
+        const push = dir.clone().multiplyScalar(12 * k).setY(3);
+        fling(tr, tr.strip(dir.x, dir.z, sl.elder ? 900 : 400, 0.35 * k), new THREE.Vector3(player.x, 2, player.z), 3, 13, push);
+        const face = new THREE.Vector3(tr.ox - dir.x * tr.trunkRadius * 0.8, 1.2, tr.oz - dir.z * tr.trunkRadius * 0.8);
+        fling(tr, tr.blast(face, 0.9 * k * power()), face, 10, 1, push);
+        tr.shake(dir.x, dir.z, 0.2 * k);
+      }
+    },
+    smite(a) {
+      const h = handWorld(new THREE.Vector3());
+      burst(h, 30, 2, SPARK, [1, 0.7, 0.2], 0.08, 0.35, -2);
+      later(0.25, () => strike(a.point.x, a.point.z, true));
+    },
+    ball(a) {
+      const start = handWorld(new THREE.Vector3());
+      const g = new THREE.Group();
+      g.add(cube(mats.ballCore, 0.55));
+      const e = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0xffe14d }));
+      e.scale.setScalar(0.95);
+      g.add(e);
+      g.position.copy(start);
+      let since = 0;
+      launch({
+        pos: start,
+        vel: a.point.clone().sub(start).normalize().multiplyScalar(7),
+        target: a.point,
+        obj: g,
+        spin: 6,
+        pierce: true,
+        maxAge: 4.5,
+        lightColor: 0xffe14d,
+        lightI: 160,
+        trail: (p) => {
+          for (let i = 0; i < 5; i++)
+            glowFx.emit(p.x + rnd(0.4), p.y + rnd(0.4), p.z + rnd(0.4), rnd(3), rnd(3), rnd(3), { life: 0.25, size: 0.1, c0: SPARK, c1: [1, 0.6, 0.1], drag: 2 });
+        },
+        bore: (p, dt) => {
+          since += dt;
+          if (since < 0.08) return;
+          since = 0;
+          if (blastAt(p, 0.95, 5) > 0) igniteAt(p, 1.4, 0.3);
+        },
+        hit: (p) => {
+          blastAt(p, 1.6, 10);
+          igniteAt(p, 2, 0.6);
+          burst(p, 90, 10, SPARK, [1, 0.6, 0.1], 0.16, 0.6, 6);
+          flash(p, 0xffe14d, 1200, 0.35);
+          addShake(0.4, p);
+          sfx.thunder();
+        },
+      });
+      sfx.whoosh();
+    },
+    overcharge(a) {
+      const p = a.point.clone();
+      const pts: THREE.Vector3[] = [];
+      for (const sl of near(p, 3.6)) sl.tree.sphere(p, 3.6, (id) => {
+        if (pts.length < 160 && Math.random() < 0.08) pts.push(new THREE.Vector3(sl.tree.wx(id), sl.tree.wy(id), sl.tree.wz(id)));
+      });
+      let k = 0;
+      channel(2.1, 0.06, () => {
+        k++;
+        for (let i = 0; i < 6 && pts.length; i++) {
+          const q = pts[(Math.random() * pts.length) | 0];
+          glowFx.emit(q.x, q.y, q.z, rnd(2), rnd(2), rnd(2), { life: 0.25, size: 0.12, c0: SPARK, c1: [1, 0.7, 0.2], drag: 2 });
+        }
+        if (k % 4 === 0 && pts.length > 1) arc(pts[(Math.random() * pts.length) | 0], pts[(Math.random() * pts.length) | 0], 0.05, 0.15);
+        if (k % 6 === 0) sfx.crunch();
+      });
+      flash(p, 0xffe14d, 300, 2.1);
+      later(2.15, () => {
+        blastAt(p, 3.3, 17);
+        igniteAt(p, 4.3, 0.7);
+        burst(p, 160, 13, SPARK, [1, 0.6, 0.1], 0.2, 0.8, 6);
+        ring(p, 0xffe14d, 10, 0.6);
+        flash(p, 0xfff2c0, 2600, 0.45);
+        cb.onFlash("#fff6d6", 0.4);
+        addShake(0.9, p);
+        sfx.thunder();
+        sfx.boom(1.3);
+        world.startle(p.x, p.z, 0.9);
+      });
+    },
+
+    /* wind */
+    gust(a) {
+      const dir = flatDir();
+      const side = new THREE.Vector3(-dir.z, 0, dir.x);
+      for (let i = 0; i < 110; i++) {
+        const sd = rnd(5);
+        smokeFx.emit(
+          player.x + side.x * sd + dir.x * (2 + Math.random() * 2),
+          player.feet + 0.3 + Math.random() * 7,
+          player.z + side.z * sd + dir.z * (2 + Math.random() * 2),
+          dir.x * (20 + Math.random() * 8),
+          0.6,
+          dir.z * (20 + Math.random() * 8),
+          { life: 1.3, size: 0.2, c0: AIR, alpha: 0.5, drag: 0 },
         );
       }
-      tree.shake(dir.x, dir.z, 0.06);
-      world.startle(0, 0, 0);
-    });
-    wind.copy(dir).multiplyScalar(9);
-    windHold = 3.5;
-    sfx.gust();
+      const delay = Math.max(0.1, a.point.distanceTo(camera.position) / 24 - 0.2);
+      later(delay, () => {
+        for (const sl of near(a.point, 8)) {
+          const tr = sl.tree;
+          for (const id of tr.strip(dir.x, dir.z, sl.elder ? 2400 : 1200, 0.5 * power())) {
+            const o = id * 3;
+            debris.spawn(tr.wx(id), tr.wy(id), tr.wz(id), dir.x * (6 + Math.random() * 6) + rnd(2), 1.5 + Math.random() * 3, dir.z * (6 + Math.random() * 6) + rnd(2), tr.color[o], tr.color[o + 1], tr.color[o + 2], {
+              life: 10,
+              size: tr.vs * 0.8,
+              grav: 4,
+              drag: 1.2,
+              float: 1,
+              glow: tr.glow[id],
+              spin: 9,
+            });
+          }
+          tr.shake(dir.x, dir.z, 0.08);
+        }
+      });
+      wind.copy(dir).multiplyScalar(9);
+      windHold = 3.5;
+      sfx.gust();
+    },
+    tornado(a) {
+      const g = new THREE.Group();
+      for (let y = 0; y < 12; y++) {
+        const ringG = new THREE.Group();
+        const r = 0.7 + y * 0.32;
+        for (let i = 0; i < 9; i++) {
+          const ang = (i / 9) * Math.PI * 2;
+          ringG.add(cube(mats.air, [0.55 + y * 0.05, 0.6, 0.55 + y * 0.05], [Math.cos(ang) * r, 0, Math.sin(ang) * r]));
+        }
+        ringG.position.y = y * 0.85 + 0.3;
+        g.add(ringG);
+      }
+      const startX = a.point.x - (a.point.x - player.x) * 0.25;
+      const startZ = a.point.z - (a.point.z - player.z) * 0.25;
+      g.position.set(startX, groundAt(startX, startZ), startZ);
+      g.scale.setScalar(0.01);
+      scene.add(g);
+      tornadoes.push({ x: startX, z: startZ, tx: a.point.x, tz: a.point.z, t: 0, life: 6.5 * (fusion ? 1.3 : 1), obj: g, tick: 0 });
+      sfx.gust();
+      sfx.rumble(2);
+    },
+    updraft(a) {
+      const x = a.point.x;
+      const z = a.point.z;
+      const g0 = groundAt(x, z);
+      const up = new THREE.Vector3(0, 24, 0);
+      for (let k = 0; k < 10; k++) later(k * 0.03, () => blastAt(new THREE.Vector3(x, g0 + 0.3 + k * 0.8, z), 1.5, 6, up));
+      for (const sl of near(new THREE.Vector3(x, 4, z), 6)) {
+        const tr = sl.tree;
+        for (const id of tr.strip(0, 0, 500, 0.15)) {
+          const o = id * 3;
+          debris.spawn(tr.wx(id), tr.wy(id), tr.wz(id), rnd(2), 14 + Math.random() * 10, rnd(2), tr.color[o], tr.color[o + 1], tr.color[o + 2], {
+            life: 9,
+            size: tr.vs * 0.8,
+            grav: 5,
+            drag: 0.8,
+            float: 1,
+          });
+        }
+      }
+      later(0.15, () => debris.swirl(x, z, 6, 0, 60, 0.4));
+      for (let i = 0; i < 80; i++)
+        smokeFx.emit(x + rnd(1.5), g0 + Math.random() * 2, z + rnd(1.5), rnd(0.5), 20 + Math.random() * 10, rnd(0.5), { life: 1, size: 0.18, c0: AIR, alpha: 0.6, drag: 0.3 });
+      ring(new THREE.Vector3(x, g0, z), 0xa8e0c8, 7, 0.5);
+      addShake(0.4, a.point);
+      sfx.gust();
+      sfx.whoosh();
+    },
+    slash(a) {
+      const start = handWorld(new THREE.Vector3());
+      const dir = a.point.clone().sub(start).normalize();
+      const g = new THREE.Group();
+      g.add(cube(mats.air, [0.12, 3.2, 0.5]));
+      g.add(cube(mats.blade, [0.05, 2.6, 0.2]));
+      g.position.copy(start);
+      g.lookAt(a.point);
+      launch({
+        pos: start,
+        vel: dir.clone().multiplyScalar(36),
+        target: a.point,
+        obj: g,
+        spin: 0,
+        trail: (p) => {
+          for (let i = 0; i < 3; i++)
+            smokeFx.emit(p.x, p.y + rnd(1.4), p.z, rnd(0.3), rnd(0.3), rnd(0.3), { life: 0.4, size: 0.12, c0: AIR, alpha: 0.6, drag: 2 });
+        },
+        hit: (p) => {
+          const n = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
+          for (const sl of near(p, 4.6)) {
+            const ids = sl.tree.cutPlane(p, n.x, n.z, 4.4 * power(), 0.32);
+            // the two sides fall away from the cut
+            fling(sl.tree, ids, p.clone().addScaledVector(n, -0.5), 2, 4.4, n.clone().multiplyScalar(2.5));
+            sl.tree.shake(n.x, n.z, 0.05);
+          }
+          burst(p, 50, 6, AIR, [0.7, 0.85, 0.78], 0.14, 0.6, 3, false);
+          sfx.shatter();
+          sfx.whoosh();
+        },
+      });
+      sfx.whoosh();
+    },
+    hurricane() {
+      const dir = flatDir();
+      wind.copy(dir).multiplyScalar(16);
+      windHold = 5;
+      const side = new THREE.Vector3(-dir.z, 0, dir.x);
+      let k = 0;
+      channel(5, 0.08, () => {
+        k++;
+        for (let i = 0; i < 26; i++) {
+          const sd = rnd(18);
+          const back = -10 + Math.random() * 8;
+          smokeFx.emit(
+            player.x + side.x * sd + dir.x * back,
+            player.feet + 0.3 + Math.random() * 12,
+            player.z + side.z * sd + dir.z * back,
+            dir.x * (26 + Math.random() * 10),
+            rnd(1),
+            dir.z * (26 + Math.random() * 10),
+            { life: 1.4, size: 0.16, c0: AIR, alpha: 0.4, drag: 0 },
+          );
+        }
+        if (k % 3 === 0)
+          for (const sl of slots) {
+            const tr = sl.tree;
+            if (Math.hypot(tr.ox - player.x, tr.oz - player.z) > 55) continue;
+            for (const id of tr.strip(dir.x, dir.z, sl.elder ? 400 : 90, 0.035 * power())) {
+              const o = id * 3;
+              debris.spawn(tr.wx(id), tr.wy(id), tr.wz(id), dir.x * 10 + rnd(2), 2 + Math.random() * 2, dir.z * 10 + rnd(2), tr.color[o], tr.color[o + 1], tr.color[o + 2], {
+                life: 10,
+                size: tr.vs * 0.8,
+                grav: 4,
+                drag: 1.2,
+                float: 1,
+                glow: tr.glow[id],
+                spin: 9,
+              });
+            }
+            tr.shake(dir.x, dir.z, 0.06);
+          }
+        if (k % 15 === 0) sfx.gust();
+      });
+      sfx.gust();
+      sfx.rumble(2);
+    },
+
+    /* ice */
+    blizzard() {
+      sfx.frost();
+      sfx.gust();
+      stream(1.8, 24, ICEC, [0.6, 0.85, 1], 0.2, false, (p, _dir, tick) => {
+        freezeAt(p, 1.8);
+        extinguishAt(p, 2.2);
+        if (tick % 2 === 0) burst(p, 8, 2.5, [1, 1, 1], [0.6, 0.85, 1], 0.12, 1, 2, false);
+      });
+    },
+    avalanche(a) {
+      for (let i = 0; i < 9; i++)
+        later(i * 0.12, () => {
+          const target = a.point.clone().add(tmp.set(rnd(4.5), rnd(1.5), rnd(4.5)));
+          const size = 1 + Math.random() * 0.6;
+          drop(target, size, mats.iceBlock, 28, (p) => {
+            blastAt(p, 1.25, 10);
+            freezeAt(p, 2.4);
+            const n = 12;
+            for (let j = 0; j < n; j++) {
+              const c = lin(Math.random() < 0.5 ? 0xbfeeff : 0xdff6ff);
+              debris.spawn(p.x + rnd(0.5), p.y + 0.3, p.z + rnd(0.5), rnd(4), 2 + Math.random() * 4, rnd(4), c[0], c[1], c[2], {
+                life: 5,
+                size: 0.3,
+                glow: 0.15,
+              });
+            }
+            burst(p, 30, 5, [1, 1, 1], [0.6, 0.85, 1], 0.14, 0.9, 6);
+            sfx.shatter();
+            if (i % 3 === 0) sfx.boom(0.5);
+            addShake(0.2, p);
+          });
+        });
+    },
+    glacier(a) {
+      const base = new THREE.Vector3(a.point.x, groundAt(a.point.x, a.point.z) - 0.5, a.point.z);
+      const dir = new THREE.Vector3(rnd(0.15), 1, rnd(0.15)).normalize();
+      const len = 11;
+      const tip = base.clone().addScaledVector(dir, len);
+      carve(base, tip, 1.3, 9, new THREE.Vector3(0, 7, 0));
+      for (let d = 1; d < len; d += 3) freezeAt(base.clone().addScaledVector(dir, d), 2.7);
+      spike(base, dir, len, 2.4, [mats.iceBlock, mats.ice], 4, (g) => {
+        breakSpike(g, [0xbfeeff, 0xdff6ff, 0x9fe3ff], 0.15);
+        sfx.shatter();
+      });
+      burst(base.clone().setY(base.y + 1), 60, 6, [1, 1, 1], [0.6, 0.85, 1], 0.16, 1, 5);
+      flash(base.clone().setY(base.y + 3), 0x9fe3ff, 600, 0.5);
+      addShake(0.6, base);
+      sfx.boom(0.8);
+      sfx.frost();
+      world.startle(base.x, base.z, 0.6);
+    },
+    shard(a) {
+      const start = handWorld(new THREE.Vector3());
+      const g = new THREE.Group();
+      g.add(cube(mats.ice, [0.16, 0.16, 0.7]));
+      g.add(cube(mats.iceCore, [0.08, 0.08, 0.9]));
+      g.add(cube(mats.ice, [0.28, 0.28, 0.2], [0, 0, 0.15]));
+      g.position.copy(start);
+      g.lookAt(a.point);
+      launch({
+        pos: start,
+        vel: a.point.clone().sub(start).normalize().multiplyScalar(34),
+        target: a.point,
+        obj: g,
+        spin: 0,
+        lightColor: 0x9fe3ff,
+        lightI: 40,
+        trail: (p) => {
+          smokeFx.emit(p.x, p.y, p.z, rnd(0.3), rnd(0.3), rnd(0.3), { life: 0.8, size: 0.12, c0: ICEC, alpha: 0.9, grav: 1, drag: 2 });
+        },
+        hit: (p, h) => {
+          if (h && h.slot.tree.state[h.id] === FROZEN) {
+            blastAt(p, 1.1, 8);
+            sfx.shatter();
+            burst(p, 50, 7, [0.9, 0.98, 1], [0.5, 0.8, 1], 0.16, 0.8, 9);
+          } else {
+            freezeAt(p, 2.9);
+            sfx.frost();
+          }
+          burst(p, 60, 5, [1, 1, 1], [0.6, 0.85, 1], 0.14, 1.2, 3);
+          flash(p, 0x9fe3ff, 160, 0.4);
+          shakeNear(p, 2, 0.01);
+        },
+      });
+      sfx.whoosh();
+    },
+    shatter(a) {
+      const p = a.point;
+      let n = 0;
+      for (const s of near(p, 7.5)) {
+        const ids = s.tree.shatter(p, 7.5);
+        fling(s.tree, ids, p, 11, 7.5);
+        n += ids.length;
+      }
+      if (!n) {
+        blastAt(p, 1, 6);
+        if (!hint.shatter) {
+          hint.shatter = true;
+          cb.onToast("Shatter breaks frozen wood. Freeze it first.");
+        }
+      }
+      burst(p, 80 + Math.min(200, n / 4), 9, [1, 1, 1], [0.6, 0.85, 1], 0.18, 1, 8);
+      flash(p, 0x9fe3ff, 900, 0.4);
+      addShake(0.3 + Math.min(0.8, n / 1500), p);
+      sfx.shatter();
+      if (n > 200) sfx.boom(0.8);
+    },
   };
 
-  const openVoid = (p: THREE.Vector3) => {
-    hole.on = true;
-    hole.t = 0;
-    hole.x = p.x;
-    hole.y = p.y;
-    hole.z = p.z;
-    const g = new THREE.Group();
-    g.add(cube(mats.voidCore, 1));
-    const e1 = new THREE.LineSegments(edges, mats.voidEdge);
-    e1.scale.setScalar(1.7);
-    const e2 = new THREE.LineSegments(edges, mats.voidEdge);
-    e2.scale.setScalar(2.4);
-    g.add(e1, e2);
-    g.position.copy(p);
-    g.scale.setScalar(0.01);
-    scene.add(g);
-    hole.obj = g;
-    sfx.voidOpen();
+  const breakRock = (p: THREE.Vector3, size: number) => {
+    const n = Math.round(6 + size * 8);
+    for (let i = 0; i < n; i++) {
+      const c = lin(STONE[(Math.random() * STONE.length) | 0]);
+      debris.spawn(p.x + rnd(size * 0.4), p.y + 0.2, p.z + rnd(size * 0.4), rnd(4), 2 + Math.random() * 4, rnd(4), c[0], c[1], c[2], {
+        life: 7,
+        size: 0.25 + Math.random() * size * 0.25,
+      });
+    }
   };
 
-  const voidSpell = (target: THREE.Vector3) => {
+  const orb = (target: THREE.Vector3, speed: number, onHit: () => void) => {
     const start = handWorld(new THREE.Vector3());
     const g = new THREE.Group();
     g.add(cube(mats.voidCore, 0.3));
@@ -764,10 +1843,10 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
     e.scale.setScalar(0.5);
     g.add(e);
     g.position.copy(start);
-    if (hole.on) closeVoid();
+    if (hole.on) closeHole();
     launch({
       pos: start,
-      vel: target.clone().sub(start).normalize().multiplyScalar(15),
+      vel: target.clone().sub(start).normalize().multiplyScalar(speed),
       target,
       obj: g,
       spin: 4,
@@ -782,14 +1861,52 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
           drag: 2,
         });
       },
-      hit: (p) => openVoid(p),
+      hit: (p) => {
+        target.copy(p);
+        onHit();
+      },
     });
   };
 
-  const closeVoid = () => {
+  const openHole = (p: THREE.Vector3, orbit: boolean) => {
+    if (hole.on) closeHole();
+    Object.assign(hole, {
+      on: true,
+      t: 0,
+      x: p.x,
+      y: p.y,
+      z: p.z,
+      orbit,
+      R: orbit ? 5.5 : 3.6,
+      life: orbit ? 3.2 : 2.5,
+      ring: 1.4,
+    });
+    const g = new THREE.Group();
+    g.add(cube(mats.voidCore, 1));
+    const e1 = new THREE.LineSegments(edges, mats.voidEdge);
+    e1.scale.setScalar(1.7);
+    const e2 = new THREE.LineSegments(edges, mats.voidEdge);
+    e2.scale.setScalar(2.4);
+    g.add(e1, e2);
+    g.position.copy(p);
+    g.scale.setScalar(0.01);
+    scene.add(g);
+    hole.obj = g;
+    sfx.voidOpen();
+  };
+
+  const closeHole = () => {
     if (!hole.on) return;
-    hole.on = false;
     const p = new THREE.Vector3(hole.x, hole.y, hole.z);
+    if (hole.orbit) {
+      debris.release(hole.x, hole.y, hole.z, 22);
+      sfx.boom(1.4);
+      addShake(1, p);
+      ring(p, 0xb9a4ee, 14, 0.8);
+      cb.onFlash("#b9a4ee", 0.3);
+      blastAt(p, 2, 16);
+    }
+    hole.on = false;
     if (hole.obj) {
       hole.obj.removeFromParent();
       hole.obj = null;
@@ -803,60 +1920,111 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
     world.startle(p.x, p.z, 0.5);
   };
 
-  const regrow = () => {
-    const n = tree.regrow();
-    world.heal();
-    debris.fadeAll(1.4);
-    for (const c of chunks) c.dispose();
-    chunks.length = 0;
-    if (hole.on) closeVoid();
-    announcedGone = false;
+  /** how long a skill keeps the hands up */
+  const HOLD: Partial<Record<SkillId, number>> = {
+    flamethrower: 1.6,
+    torrent: 1.5,
+    blizzard: 1.8,
+    inferno: 0.8,
+    quake: 2,
+    monsoon: 1,
+    overcharge: 1,
+    hurricane: 1.5,
+    tornado: 0.6,
+  };
+
+  const setCharacter = (id: CharId) => {
+    char = id;
+    if (!fusion) arms.setCharacter(id);
+  };
+
+  const evolveFx = (a: CharId, b: CharId) => {
+    const p = new THREE.Vector3(player.x, player.feet + 1, player.z);
+    const ca = lin(CHAR[a].hex);
+    const cbb = lin(CHAR[b].hex);
+    for (let i = 0; i < 160; i++) {
+      const ang = (i / 160) * Math.PI * 8;
+      const r = 1.2 + (i / 160) * 1.5;
+      const c = i % 2 ? ca : cbb;
+      glowFx.emit(p.x + Math.cos(ang) * r, p.y - 1 + (i / 160) * 3, p.z + Math.sin(ang) * r, -Math.sin(ang) * 3, 2, Math.cos(ang) * 3, {
+        life: 1.2,
+        size: 0.18,
+        c0: c,
+        c1: [c[0] * 0.3, c[1] * 0.3, c[2] * 0.3],
+        drag: 0.5,
+      });
+    }
+    ring(p, CHAR[a].hex, 10, 0.7);
+    ring(p, CHAR[b].hex, 7, 0.9);
+    flash(p.clone().setY(p.y + 1), CHAR[a].hex, 1200, 0.6);
+    cb.onFlash(CHAR[b].color, 0.3);
     sfx.regrow();
-    let k = 0;
-    const spiral = () => {
-      for (let i = 0; i < 10; i++) {
-        const a = k * 0.35 + i * 0.63;
-        const y = (k * 0.12 + i * 0.4) % (treeTop + 2);
-        const r = 5.5 - y * 0.18;
-        glowFx.emit(Math.cos(a) * r, y, Math.sin(a) * r, -Math.sin(a) * 2, 2.2, Math.cos(a) * 2, {
-          life: 1.2,
-          size: 0.2,
-          c0: [0.6, 1, 0.65],
-          c1: [0.1, 0.5, 0.2],
-          drag: 0.5,
-        });
-      }
-      k++;
-      if (k < 40) later(0.06, spiral);
-    };
-    spiral();
-    if (!n) cb.onToast("The tree is already whole. Go on, knock it down.");
+    sfx.boom(0.8);
   };
 
   const api = {
-    cast(id: SpellId) {
+    cast(id: SkillId) {
       if (t < ready[id]) return false;
-      ready[id] = t + SPELL[id].cooldown;
+      const sk = SKILL[id];
+      ready[id] = t + sk.cooldown;
       stats.casts++;
+      if (sk.char !== char && !fusion) setCharacter(sk.char);
       cb.onCast(id);
+      const hex = CHAR[sk.char].hex;
       sfx.unlock();
-      sfx.cast(SPELL[id].hex);
-      arms.cast(id, SPELL[id].hex);
-      // the hand burst
+      sfx.cast(hex);
+      arms.cast(sk.slot, hex, HOLD[id] ?? 0);
       const h = handWorld(new THREE.Vector3());
-      const c = new THREE.Color(SPELL[id].hex);
-      burst(h, 14, 1.6, [c.r, c.g, c.b], [c.r * 0.3, c.g * 0.3, c.b * 0.3], 0.06, 0.4, 0);
-      later(0.12, () => {
-        const { point } = aim();
-        if (id === "fireball") fireball(point);
-        else if (id === "meteor") meteor(point);
-        else if (id === "lightning") lightning(point);
-        else if (id === "frost") frost(point);
-        else if (id === "gust") gust();
-        else if (id === "void") voidSpell(point);
-        else regrow();
-      });
+      const c = lin(hex);
+      burst(h, 14, 1.6, c, [c[0] * 0.3, c[1] * 0.3, c[2] * 0.3], 0.06, 0.4, 0);
+      later(0.12, () => SKILLS[id](aim()));
       return true;
+    },
+    setCharacter(id: CharId, up?: boolean) {
+      if (id === char) return;
+      setCharacter(id);
+      if (up !== undefined && !fusion) arms.sign(up);
+      sfx.cast(CHAR[id].hex);
+    },
+    /** fuse two characters, if the meter is full */
+    evolve(a: CharId, b: CharId) {
+      if (fusion || meter < 1 || a === b) return false;
+      fusion = { a, b, until: t + FUSION_SECS };
+      meter = 0;
+      meterAnnounced = false;
+      fusedReady.fill(0);
+      arms.setFusion(a, b);
+      evolveFx(a, b);
+      return true;
+    },
+    /** while fused, a slot fires both characters' skills */
+    castFused(slot: number) {
+      if (!fusion || t < fusedReady[slot]) return false;
+      const sa = CHAR[fusion.a].skills[slot];
+      const sb = CHAR[fusion.b].skills[slot];
+      fusedReady[slot] = t + Math.max(sa.cooldown, sb.cooldown) * 0.85;
+      stats.casts++;
+      cb.onCast(sa.id, sb.id);
+      sfx.unlock();
+      sfx.cast(CHAR[fusion.a].hex);
+      arms.cast(slot, CHAR[fusion.a].hex, Math.max(HOLD[sa.id] ?? 0, HOLD[sb.id] ?? 0), CHAR[fusion.b].hex);
+      for (const [c, off] of [
+        [fusion.a, 0.16],
+        [fusion.b, -0.16],
+      ] as const) {
+        const h = camera.localToWorld(new THREE.Vector3(off, -0.1, -0.8));
+        const col = lin(CHAR[c].hex);
+        burst(h, 14, 1.6, col, [col[0] * 0.3, col[1] * 0.3, col[2] * 0.3], 0.06, 0.4, 0);
+      }
+      later(0.12, () => SKILLS[sa.id](aim()));
+      later(0.2, () => SKILLS[sb.id](aim()));
+      return true;
+    },
+    get fused() {
+      return fusion;
+    },
+    jump() {
+      jumpQueued = true;
     },
     lock() {
       sfx.unlock();
@@ -874,6 +2042,8 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
       const fog = (scene.fog as THREE.Fog).color;
       glowFx.uniforms.uFogColor.value.copy(fog);
       smokeFx.uniforms.uFogColor.value.copy(fog);
+      glowFx.uniforms.uNear.value = smokeFx.uniforms.uNear.value = 70;
+      glowFx.uniforms.uFar.value = smokeFx.uniforms.uFar.value = 300;
       arms.setLight(d ? 0x6aa69d : 0xd4ece6, d ? 0x4a2c18 : 0x8a5a36, d ? 1.05 : 1.25);
     },
     destroy() {},
@@ -888,9 +2058,16 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
   const onKeyDown = (e: KeyboardEvent) => {
     if (typing(e)) return;
     keys.add(e.code);
-    const s = SPELLS.find((x) => `Digit${x.key}` === e.code || `Numpad${x.key}` === e.code);
-    if (s && !e.repeat && cb.onKeyCast(s.id)) api.cast(s.id);
-    if (locked && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
+    const m = /^(?:Digit|Numpad)([1-5])$/.exec(e.code);
+    if (m && !e.repeat) cb.onKeySlot(Number(m[1]) - 1);
+    if (!e.repeat && e.code === "KeyQ") cb.onKeySwitch(-1);
+    if (!e.repeat && e.code === "KeyE") cb.onKeySwitch(1);
+    if (!e.repeat && e.code === "KeyF") cb.onKeyEvolve();
+    if (e.code === "Space") {
+      if (!e.repeat) jumpQueued = true;
+      if (locked || document.activeElement === document.body) e.preventDefault();
+    }
+    if (locked && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
   };
   const onKeyUp = (e: KeyboardEvent) => keys.delete(e.code);
   const onBlur = () => keys.clear();
@@ -916,7 +2093,11 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
     } else if (!look) {
       look = { id: e.pointerId, x: e.clientX, y: e.clientY };
     }
-    canvas.setPointerCapture?.(e.pointerId);
+    try {
+      canvas.setPointerCapture?.(e.pointerId);
+    } catch {
+      /* the pointer may already be gone */
+    }
   };
   const onPointerMove = (e: PointerEvent) => {
     if (joy && e.pointerId === joy.id) {
@@ -961,7 +2142,39 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
   resize();
   api.setDusk(false);
 
-  /* ── frame ── */
+  /* ── walking, jumping and bumping into wood ── */
+
+  const R = 0.32;
+  const solidAt = (x: number, y: number, z: number) => hitAt(x, y, z) !== null;
+  /** blocked if any wood sits between knee and head height at this spot */
+  const blocked = (x: number, z: number, feet: number) => {
+    for (const h of [0.65, 1.1, 1.6])
+      for (const [dx, dz] of [
+        [R, 0],
+        [-R, 0],
+        [0, R],
+        [0, -R],
+        [0, 0],
+      ])
+        if (solidAt(x + dx, feet + h, z + dz)) return true;
+    return false;
+  };
+  /** the highest thing to stand on under a point: ground, or a root or stump within stepping reach */
+  const standAt = (x: number, z: number, feet: number) => {
+    let h = groundAt(x, z);
+    for (const s of slots) {
+      const tr = s.tree;
+      if (x < tr.minX || x > tr.maxX || z < tr.minZ || z > tr.maxZ) continue;
+      const i = Math.floor((x - tr.gx0) / tr.vs);
+      const k = Math.floor((z - tr.gz0) / tr.vs);
+      for (let j = Math.min(tr.gh - 1, Math.floor((feet + 0.6) / tr.vs)); j >= 0; j--)
+        if (tr.atCell(i, j, k) >= 0) {
+          h = Math.max(h, (j + 1) * tr.vs);
+          break;
+        }
+    }
+    return h;
+  };
 
   const movePlayer = (dt: number) => {
     let f = 0;
@@ -971,48 +2184,75 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
     if (keys.has("KeyD") || keys.has("ArrowRight")) s += 1;
     if (keys.has("KeyA") || keys.has("ArrowLeft")) s -= 1;
     if (joy) {
-      const jx = (joy.x - joy.x0) / 55;
-      const jy = (joy.y - joy.y0) / 55;
-      s += Math.max(-1, Math.min(1, jx));
-      f -= Math.max(-1, Math.min(1, jy));
+      s += Math.max(-1, Math.min(1, (joy.x - joy.x0) / 55));
+      f -= Math.max(-1, Math.min(1, (joy.y - joy.y0) / 55));
     }
     const len = Math.hypot(f, s);
     if (len > 1) {
       f /= len;
       s /= len;
     }
-    const speed = keys.has("ShiftLeft") || keys.has("ShiftRight") ? 8.5 : 4.6;
+    const speed = keys.has("ShiftLeft") || keys.has("ShiftRight") ? 9 : 5;
     const sy = Math.sin(player.yaw);
     const cy = Math.cos(player.yaw);
     const tx = (-sy * f + cy * s) * speed;
     const tz = (-cy * f - sy * s) * speed;
-    const k = 1 - Math.exp(-dt * 10);
+    const k = 1 - Math.exp(-dt * (player.grounded ? 10 : 3));
     player.vx += (tx - player.vx) * k;
     player.vz += (tz - player.vz) * k;
-    player.x += player.vx * dt;
-    player.z += player.vz * dt;
-    // stay in the clearing, out of the trunk and off the rocks
+
+    // move one axis at a time so you slide along trunks
+    const nx = player.x + player.vx * dt;
+    if (!blocked(nx, player.z, player.feet)) player.x = nx;
+    else player.vx = 0;
+    const nz = player.z + player.vz * dt;
+    if (!blocked(player.x, nz, player.feet)) player.z = nz;
+    else player.vz = 0;
+
     const r = Math.hypot(player.x, player.z);
     if (r > CLEARING) {
       player.x *= CLEARING / r;
       player.z *= CLEARING / r;
     }
-    const push = (cx: number, cz: number, rad: number) => {
-      const dx = player.x - cx;
-      const dz = player.z - cz;
+    for (const c of world.colliders) {
+      const dx = player.x - c.x;
+      const dz = player.z - c.z;
       const d = Math.hypot(dx, dz);
-      if (d < rad && d > 1e-4) {
-        player.x = cx + (dx / d) * rad;
-        player.z = cz + (dz / d) * rad;
+      const rad = c.r + 0.35;
+      if (d < rad && d > 1e-4 && player.feet < 1.4) {
+        player.x = c.x + (dx / d) * rad;
+        player.z = c.z + (dz / d) * rad;
       }
-    };
-    push(0, 0, 2.1);
-    for (const c of world.colliders) push(c.x, c.z, c.r + 0.35);
+    }
+
+    // jumping and falling
+    const floor = standAt(player.x, player.z, player.feet);
+    if (jumpQueued && player.grounded) {
+      player.vy = 7.2;
+      player.grounded = false;
+    }
+    jumpQueued = false;
+    if (!player.grounded || player.feet > floor + 0.05) {
+      player.grounded = false;
+      player.vy -= 22 * dt;
+      player.feet += player.vy * dt;
+      if (player.vy > 0 && solidAt(player.x, player.feet + 1.8, player.z)) player.vy = 0;
+      if (player.feet <= floor) {
+        player.feet = floor;
+        player.vy = 0;
+        player.grounded = true;
+      }
+    } else {
+      // step up onto roots smoothly
+      player.feet += (floor - player.feet) * Math.min(1, dt * 18);
+    }
+
     const sp = Math.hypot(player.vx, player.vz);
-    player.bob += sp * dt * 1.9;
-    const bobK = Math.min(1, sp / 4);
-    camera.position.set(player.x, groundAt(player.x, player.z) + 1.7 + Math.sin(player.bob * 2) * 0.04 * bobK, player.z);
+    if (player.grounded) player.bob += sp * dt * 1.9;
+    const bobK = player.grounded ? Math.min(1, sp / 4) : 0;
+    camera.position.set(player.x, player.feet + EYE + Math.sin(player.bob * 2) * 0.04 * bobK, player.z);
     camera.rotation.set(player.pitch, player.yaw, 0);
+    if (t < quakeUntil) shake = Math.max(shake, 0.55);
     if (shake > 0.001) {
       camera.position.x += rnd(shake * 0.18);
       camera.position.y += rnd(shake * 0.14);
@@ -1023,9 +2263,11 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
     camera.updateMatrixWorld();
   };
 
-  let structTimer = 0;
   let hudTimer = 0;
+  let lifeTimer = 0;
   let leafTimer = 0;
+  let target: TargetInfo | null = null;
+  const lastAlive = slots.map((s) => s.tree.alive);
   let last = performance.now();
   let raf = 0;
 
@@ -1044,32 +2286,53 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
         timers.splice(i, 1);
         fn();
       }
+    for (let i = channels.length - 1; i >= 0; i--) {
+      const c = channels[i];
+      while (c.next <= t && c.next <= c.until) {
+        c.tick();
+        c.next += c.every;
+      }
+      if (t > c.until) channels.splice(i, 1);
+    }
 
     // projectiles
     for (let i = bolts.length - 1; i >= 0; i--) {
       const b = bolts[i];
       b.age += dt;
+      b.vel.y -= b.grav * dt;
       const steps = Math.max(1, Math.ceil((b.vel.length() * dt) / 0.12));
-      let hitAt = -2;
+      let done = false;
+      let hit: Hit | null = null;
       for (let s = 0; s < steps; s++) {
         b.pos.addScaledVector(b.vel, dt / steps);
-        const id = tree.at(b.pos.x, b.pos.y, b.pos.z);
-        if (id >= 0) {
-          hitAt = id;
+        if (b.pierce) {
+          b.bore?.(b.pos, dt / steps);
+          if (b.pos.y <= groundAt(b.pos.x, b.pos.z) + 0.3) {
+            done = true;
+            break;
+          }
+          continue;
+        }
+        hit = hitAt(b.pos.x, b.pos.y, b.pos.z);
+        if (hit) {
+          done = true;
           break;
         }
-        if (b.pos.y <= groundAt(b.pos.x, b.pos.z) + 0.05 || b.pos.distanceToSquared(b.target) < 0.06) {
-          hitAt = -1;
+        if (b.pos.y <= groundAt(b.pos.x, b.pos.z) + 0.05 || (!b.grav && b.pos.distanceToSquared(b.target) < 0.06)) {
+          done = true;
           break;
         }
       }
       b.obj.position.copy(b.pos);
-      b.obj.rotation.x += b.spin * dt;
-      b.obj.rotation.y += b.spin * 0.7 * dt;
+      if (b.spinAxis === "y") b.obj.rotation.y += b.spin * dt;
+      else {
+        b.obj.rotation.x += b.spin * dt;
+        b.obj.rotation.y += b.spin * 0.7 * dt;
+      }
       if (b.light) b.light.l.position.copy(b.pos);
-      b.trail(b.pos, dt);
-      if (hitAt > -2 || b.age > 4) {
-        if (hitAt > -2) b.hit(b.pos.clone(), hitAt);
+      b.trail(b.pos);
+      if (done || b.age > (b.maxAge ?? 5)) {
+        if (done || b.pierce) b.hit(b.pos.clone(), hit);
         b.obj.removeFromParent();
         if (b.light) {
           b.light.busy = false;
@@ -1079,27 +2342,27 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
       }
     }
 
-    // the void eats what it touches, then collapses
+    // black hole and singularity
     if (hole.on && hole.obj) {
       hole.t += dt;
       const grow = Math.min(1, hole.t / 1.1);
       const r = hole.R * (1 - Math.pow(1 - grow, 3));
-      const life = 2.5;
       const p = tmp.set(hole.x, hole.y, hole.z);
-      if (hole.t < life) {
-        const eaten: number[] = [];
-        tree.sphere(p, r, (id) => eaten.push(id));
-        for (const id of eaten) {
-          const o = id * 3;
-          const x = tree.wx(id);
-          const y = tree.wy(id);
-          const z = tree.wz(id);
-          debris.spawn(x, y, z, rnd(2), rnd(2), rnd(2), tree.color[o], tree.color[o + 1], tree.color[o + 2], {
-            pulled: true,
-            life: 3,
-            glow: 0.2,
-          });
-          tree.removeCell(id);
+      if (hole.t < hole.life) {
+        for (const s of near(p, r)) {
+          const eaten: number[] = [];
+          s.tree.sphere(p, r, (id) => eaten.push(id));
+          const size = s.tree.vs * 0.92;
+          for (const id of eaten) {
+            const o = id * 3;
+            debris.spawn(s.tree.wx(id), s.tree.wy(id), s.tree.wz(id), rnd(2), rnd(2), rnd(2), s.tree.color[o], s.tree.color[o + 1], s.tree.color[o + 2], {
+              pulled: hole.orbit ? 2 : 1,
+              life: 3,
+              size,
+              glow: 0.2,
+            });
+            s.tree.removeCell(id);
+          }
         }
         for (let i = 0; i < 6; i++) {
           tmp2.set(rnd(), rnd(), rnd()).normalize();
@@ -1112,12 +2375,11 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
             drag: 0,
           });
         }
-        const s = Math.max(0.05, r * 0.42);
-        hole.obj.scale.setScalar(s);
+        hole.obj.scale.setScalar(Math.max(0.05, r * (hole.orbit ? 0.25 : 0.42)));
       } else {
-        const k = Math.min(1, (hole.t - life) / 0.25);
+        const k = Math.min(1, (hole.t - hole.life) / 0.25);
         hole.obj.scale.setScalar(Math.max(0.01, hole.R * 0.42 * (1 - k)));
-        if (k >= 1) closeVoid();
+        if (k >= 1) closeHole();
       }
       if (hole.obj) {
         hole.obj.rotation.x += dt * 1.3;
@@ -1126,15 +2388,178 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
       }
     }
 
-    tree.windBoost = 1 + wind.length() / 3;
-    tree.update(dt);
+    // tornadoes wander toward their target, ripping up whatever they cross
+    for (let i = tornadoes.length - 1; i >= 0; i--) {
+      const tw = tornadoes[i];
+      tw.t += dt;
+      const dx = tw.tx - tw.x;
+      const dz = tw.tz - tw.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 1.5) {
+        tw.tx = tw.x + rnd(9);
+        tw.tz = tw.z + rnd(9);
+      } else {
+        tw.x += (dx / d) * 3.2 * dt;
+        tw.z += (dz / d) * 3.2 * dt;
+      }
+      const grow = Math.min(1, tw.t / 0.6, (tw.life - tw.t) / 0.6);
+      tw.obj.position.set(tw.x, groundAt(tw.x, tw.z), tw.z);
+      tw.obj.scale.setScalar(Math.max(0.01, grow));
+      tw.obj.children.forEach((c, j) => {
+        c.rotation.y = tw.t * (5 - j * 0.15);
+        c.position.x = Math.sin(tw.t * 2 + j * 0.5) * 0.25 * j * 0.1;
+      });
+      debris.swirl(tw.x, tw.z, 5, 34, 26, dt);
+      for (let k = 0; k < 4; k++) {
+        const ang = Math.random() * Math.PI * 2;
+        const y = Math.random() * 9;
+        const r = 0.8 + y * 0.3;
+        smokeFx.emit(tw.x + Math.cos(ang) * r, y, tw.z + Math.sin(ang) * r, -Math.sin(ang) * 6, 3, Math.cos(ang) * 6, {
+          life: 0.8,
+          size: 0.4,
+          grow: 1.5,
+          c0: [0.75, 0.75, 0.7],
+          alpha: 0.35,
+          drag: 0.5,
+        });
+      }
+      tw.tick += dt;
+      if (tw.tick > 0.1) {
+        tw.tick = 0;
+        const pw = power();
+        for (let y = 0.8; y < 10; y += 1.8) {
+          const c = new THREE.Vector3(tw.x, y, tw.z);
+          const r = (1.4 + y * 0.18) * pw;
+          for (const sl of near(c, r)) {
+            const tr = sl.tree;
+            const ids: number[] = [];
+            tr.sphere(c, r, (id) => {
+              const bark = tr.orig[id] === BARK;
+              if (bark && tr.wy(id) < 2) return;
+              if (Math.random() < (bark ? 0.012 : 0.3)) ids.push(id);
+            });
+            for (const id of ids) {
+              const o = id * 3;
+              const ang = Math.atan2(tr.wz(id) - tw.z, tr.wx(id) - tw.x);
+              debris.spawn(tr.wx(id), tr.wy(id), tr.wz(id), -Math.sin(ang) * 9, 6 + Math.random() * 4, Math.cos(ang) * 9, tr.color[o], tr.color[o + 1], tr.color[o + 2], {
+                life: 9,
+                size: tr.vs * 0.85,
+                grav: tr.orig[id] === BARK ? 14 : 6,
+                drag: 0.8,
+                float: 1,
+                glow: tr.glow[id],
+                spin: 10,
+              });
+              tr.removeCell(id);
+            }
+            tr.shake(tw.x - player.x, tw.z - player.z, 0.02);
+          }
+        }
+      }
+      if (tw.t >= tw.life) {
+        tw.obj.removeFromParent();
+        tornadoes.splice(i, 1);
+      }
+    }
 
-    structTimer += dt;
-    if (tree.structureDirty && structTimer > 0.12) {
-      structTimer = 0;
-      for (const g of tree.findLoose()) {
-        if (g.length >= 60) fell(g);
-        else crumble(g);
+    // tidal waves rolling through the grove
+    for (let i = waves.length - 1; i >= 0; i--) {
+      const w = waves[i];
+      w.s += 15 * dt;
+      w.obj.position.copy(w.o).addScaledVector(w.dir, w.s);
+      // rises as it leaves your feet, sinks at the end, so it never hides the view for long
+      w.obj.scale.y = Math.max(0.05, Math.min(1, (w.s - 1) / 6, (50 - w.s) / 8));
+      w.obj.children.forEach((c, j) => {
+        c.position.y = (c.userData.y as number) + Math.sin(t * 6 + Math.floor(j / 2) * 0.7) * 0.15;
+      });
+      const front = w.obj.position;
+      for (let j = 0; j < 4; j++)
+        smokeFx.emit(front.x + rnd(13) * -w.dir.z, 4 + Math.random(), front.z + rnd(13) * w.dir.x, w.dir.x * 15 + rnd(2), 3, w.dir.z * 15 + rnd(2), {
+          life: 0.8,
+          size: 0.3,
+          c0: [0.9, 0.95, 1],
+          alpha: 0.7,
+          grav: 9,
+        });
+      debris.impulse(front.x, 0, front.z, 4, 14 * dt * 8, w.dir);
+      for (const s of slots) {
+        if (w.hit.has(s)) continue;
+        const tr = s.tree;
+        const rx = tr.ox - w.o.x;
+        const rz = tr.oz - w.o.z;
+        const along = rx * w.dir.x + rz * w.dir.z;
+        const lateral = Math.abs(rx * -w.dir.z + rz * w.dir.x);
+        if (along > w.s || lateral > 13 + tr.trunkRadius) continue;
+        w.hit.add(s);
+        const push = w.dir.clone().multiplyScalar(9).setY(2);
+        const centre = new THREE.Vector3(tr.ox, tr.maxY / 2, tr.oz);
+        fling(tr, tr.strip(w.dir.x, w.dir.z, s.elder ? 2500 : 900, 0.55), centre, 2, tr.maxY, push);
+        tr.extinguish(centre, tr.maxY);
+        for (let c = 0; c < (s.elder ? 6 : 3); c++) {
+          const hitP = new THREE.Vector3(tr.ox - w.dir.x * tr.trunkRadius * 0.8 + rnd(1), 0.6 + Math.random() * 2, tr.oz - w.dir.z * tr.trunkRadius * 0.8 + rnd(1));
+          fling(tr, tr.blast(hitP, s.elder ? 0.9 : 0.6), hitP, 6, 1, push);
+        }
+        tr.shake(w.dir.x, w.dir.z, 0.25);
+        sfx.splash();
+      }
+      if (w.s > 50) {
+        w.obj.removeFromParent();
+        waves.splice(i, 1);
+      }
+    }
+
+    // trees: simulate, let loose pieces fall, die and grow back
+    let burningTotal = 0;
+    let frozenTotal = 0;
+    let hottest: VoxelTree | null = null;
+    for (const s of slots) {
+      const tr = s.tree;
+      tr.windBoost = 1 + wind.length() / 3;
+      tr.update(dt, s.elder ? 90 : 40);
+      burningTotal += tr.burning.size;
+      frozenTotal += tr.frozen.size;
+      if (tr.burning.size && (!hottest || tr.burning.size > hottest.burning.size)) hottest = tr;
+      s.structT += dt;
+      if (tr.structureDirty && s.structT > (s.elder ? 0.18 : 0.12)) {
+        s.structT = 0;
+        for (const g of tr.findLoose()) {
+          if (g.length >= 60) fell(tr, g);
+          else crumble(tr, g);
+        }
+      }
+      // regrowing sparkles, so you can see it coming back
+      for (const id of tr.sprouted)
+        if (Math.random() < 0.35)
+          glowFx.emit(tr.wx(id), tr.wy(id), tr.wz(id), rnd(0.3), 0.8 + Math.random(), rnd(0.3), {
+            life: 0.9,
+            size: s.elder ? 0.3 : 0.18,
+            c0: [0.65, 1, 0.6],
+            c1: [0.1, 0.5, 0.2],
+            drag: 0.8,
+          });
+    }
+
+    lifeTimer -= dt;
+    if (lifeTimer <= 0) {
+      lifeTimer = 0.25;
+      for (const s of slots) {
+        const tr = s.tree;
+        if (s.life === "alive" && tr.integrity < tr.sp.deathAt) {
+          s.life = "dead";
+          s.respawnAt = t + 1 + Math.random() * 4;
+          stats.felled++;
+          if (s.elder) cb.onToast("The Elder Tree is down. Watch it grow back.");
+          else if (stats.felled === 1) cb.onToast("Felled! Trees grow back after a few seconds.");
+        } else if (s.life === "dead" && t >= s.respawnAt) {
+          tr.regrow(tr.sp.regrowSecs);
+          s.life = "regrowing";
+          const base = new THREE.Vector3(tr.ox, 0.3, tr.oz);
+          burst(base, s.elder ? 120 : 40, s.elder ? 6 : 3, [0.65, 1, 0.6], [0.1, 0.5, 0.2], s.elder ? 0.35 : 0.2, 1.4, -1);
+          sfx.regrow();
+        } else if (s.life === "regrowing" && !tr.regrowing) {
+          s.life = "alive";
+        }
+        tr.topCache = Math.max(2, tr.topY());
       }
     }
 
@@ -1145,7 +2570,6 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
       }
     }
 
-    // wind dies down after a gust
     if (windHold > 0) windHold -= dt;
     else wind.multiplyScalar(Math.exp(-dt * 0.8));
 
@@ -1154,21 +2578,24 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
         glowFx.emit(x, y, z, rnd(0.5), rnd(0.5), rnd(0.5), { life: 0.3, size: 0.1, c0: LILAC, c1: [0, 0, 0], drag: 1 });
     });
 
-    // a leaf drifts down now and then while the crown is green
+    // a leaf drifts down now and then
     leafTimer -= dt;
     if (leafTimer <= 0) {
-      leafTimer = 0.35 + Math.random() * 0.9;
-      const id = (Math.random() * tree.n) | 0;
-      if (tree.kind[id] === LEAF && tree.state[id] === 0)
-        smokeFx.emit(tree.wx(id), tree.wy(id) - 0.2, tree.wz(id), rnd(0.4), -0.4, rnd(0.4), {
-          life: 6,
-          size: 0.13,
-          c0: LEAFC,
-          c1: [0.35, 0.55, 0.25],
+      leafTimer = 0.15 + Math.random() * 0.4;
+      const tr = slots[(Math.random() * slots.length) | 0].tree;
+      const id = (Math.random() * tr.n) | 0;
+      if (tr.kind[id] === LEAF && tr.state[id] === 0) {
+        const o = id * 3;
+        smokeFx.emit(tr.wx(id), tr.wy(id) - 0.2, tr.wz(id), rnd(0.4), -0.4, rnd(0.4), {
+          life: 7,
+          size: tr.vs * 0.45,
+          c0: [tr.color[o] * 1.6, tr.color[o + 1] * 1.6, tr.color[o + 2] * 1.6].map((v) => Math.min(1, v)) as V3,
+          c1: LEAFC,
           alpha: 1,
           grav: 0.25,
           drag: 1.4,
         });
+      }
     }
 
     glowFx.update(dt, wind);
@@ -1180,9 +2607,10 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
       const k = Math.min(1, x.t / x.dur);
       x.tick(k, x.obj);
       if (k >= 1) {
+        x.end?.();
         x.obj.removeFromParent();
         x.obj.traverse((o) => {
-          if (o instanceof THREE.Mesh && o.material !== mats.bolt && o.material !== mats.boltGlow) (o.material as THREE.Material).dispose();
+          if (o instanceof THREE.Mesh && !shared.has(o.material as THREE.Material)) (o.material as THREE.Material).dispose();
         });
         transient.splice(i, 1);
       }
@@ -1199,45 +2627,71 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
       }
     }
 
-    const burning = tree.burning.size;
-    if (burning) {
-      fireLight.position.set(tree.fireX, tree.fireY + 0.6, tree.fireZ);
-      fireLight.intensity = Math.min(400, 40 + burning * 0.35) * (0.8 + Math.random() * 0.25);
+    const hot = hottest as VoxelTree | null;
+    if (hot) {
+      fireLight.position.set(hot.fireX, hot.fireY + 0.6, hot.fireZ);
+      fireLight.intensity = Math.min(600, 40 + hot.burning.size * 0.3) * (0.8 + Math.random() * 0.25);
     } else fireLight.intensity *= Math.exp(-dt * 6);
-    sfx.setFire(burning / 900);
+    sfx.setFire(burningTotal / 1200);
 
     world.update(t, dt, camera);
     arms.update(dt, t, player.bob);
 
-    // bookkeeping
-    if (tree.alive < lastAlive) stats.cleared += lastAlive - tree.alive;
-    lastAlive = tree.alive;
-    topTimer -= dt;
-    if (topTimer <= 0) {
-      topTimer = 0.5;
-      treeTop = Math.max(2, tree.topY());
+    slots.forEach((s, i) => {
+      if (s.tree.alive < lastAlive[i]) {
+        const gone = lastAlive[i] - s.tree.alive;
+        stats.cleared += gone;
+        if (!fusion) meter = Math.min(1, meter + gone / EVOLVE_VOXELS);
+      }
+      lastAlive[i] = s.tree.alive;
+    });
+    if (meter >= 1 && !meterAnnounced && !fusion) {
+      meterAnnounced = true;
+      cb.onToast("Evolution ready. Press F, click Evolve, or say “evolve” and two names.");
     }
-    const integrity = tree.alive / tree.total;
-    if (integrity < 0.04 && !announcedGone && !tree.regrowing) {
-      announcedGone = true;
-      cb.onToast("Nothing left but roots. Say “regrow” or give a thumbs up.");
+    if (fusion && t >= fusion.until) {
+      fusion = null;
+      arms.setCharacter(char);
+      cb.onToast("The evolution fades.");
     }
-    if (wasRegrowing && !tree.regrowing) cb.onToast("Good as new.");
-    wasRegrowing = tree.regrowing;
 
     hudTimer -= dt;
     if (hudTimer <= 0) {
       hudTimer = 0.1;
+      const dir = viewDir();
+      const p = new THREE.Vector3();
+      const hit = raycastAll(camera.position, dir, 90, p);
+      const slot = hit?.slot ?? null;
+      target = slot
+        ? { name: slot.tree.sp.name, integrity: slot.tree.integrity, life: slot.life, elder: slot.elder }
+        : null;
       cb.onHud({
-        integrity,
+        standing: slots.filter((s) => s.life === "alive").length,
+        total: slots.length,
+        elder: { integrity: elder.tree.integrity, life: elder.life },
         casts: stats.casts,
         cleared: stats.cleared,
         felled: stats.felled,
-        burning,
-        frozen: tree.frozen.size,
+        burning: burningTotal,
+        frozen: frozenTotal,
         cooldown: Object.fromEntries(
-          SPELLS.map((s) => [s.id, Math.max(0, (ready[s.id] - t) / s.cooldown)]),
-        ) as Record<SpellId, number>,
+          Object.values(SKILL).map((s) => [s.id, Math.max(0, (ready[s.id] - t) / s.cooldown)]),
+        ) as Record<SkillId, number>,
+        target,
+        meter,
+        fusion: fusion
+          ? {
+              a: fusion.a,
+              b: fusion.b,
+              name: fusionName(fusion.a, fusion.b),
+              left: Math.max(0, fusion.until - t),
+              cooldown: fusedReady.map((r, slot) => {
+                const f = fusion!;
+                const cd = Math.max(CHAR[f.a].skills[slot].cooldown, CHAR[f.b].skills[slot].cooldown) * 0.85;
+                return Math.max(0, (r - t) / cd);
+              }),
+            }
+          : null,
       });
     }
 
@@ -1262,7 +2716,7 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
     canvas.removeEventListener("pointercancel", onPointerUp);
     if (document.pointerLockElement === canvas) document.exitPointerLock();
     for (const c of chunks) c.dispose();
-    tree.dispose();
+    for (const s of slots) s.tree.dispose();
     world.dispose();
     arms.dispose();
     sfx.destroy();

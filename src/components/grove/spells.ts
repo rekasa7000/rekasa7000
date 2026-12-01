@@ -1,6 +1,48 @@
-/** The spellbook: what each spell is called, the words that cast it, and the hand sign that casts it. */
+/**
+ * Seven characters, five skills each. Every skill sits in a slot, and each slot has a fixed key
+ * and hand sign, so switching character keeps the same hands: palm, fist, point, peace, rock.
+ * Thumbs up and thumbs down switch character. Any two characters can be fused into an evolved
+ * form, where each sign fires both characters' skills for that slot at once.
+ */
 
-export type SpellId = "fireball" | "meteor" | "lightning" | "frost" | "gust" | "void" | "regrow";
+export type CharId = "fire" | "earth" | "gravity" | "water" | "ice" | "lightning" | "wind";
+
+export type SkillId =
+  | "fireball"
+  | "meteor"
+  | "flamethrower"
+  | "eruption"
+  | "inferno"
+  | "rockfall"
+  | "boulder"
+  | "spikes"
+  | "fissure"
+  | "quake"
+  | "repulse"
+  | "crush"
+  | "lift"
+  | "blackhole"
+  | "singularity"
+  | "torrent"
+  | "tidal"
+  | "geyser"
+  | "blade"
+  | "monsoon"
+  | "blizzard"
+  | "avalanche"
+  | "glacier"
+  | "shard"
+  | "shatter"
+  | "chain"
+  | "thunderclap"
+  | "smite"
+  | "ball"
+  | "overcharge"
+  | "gust"
+  | "tornado"
+  | "updraft"
+  | "slash"
+  | "hurricane";
 
 /** gesture names as MediaPipe's gesture recognizer reports them */
 export type Gesture =
@@ -9,141 +51,465 @@ export type Gesture =
   | "Pointing_Up"
   | "Victory"
   | "ILoveYou"
-  | "Thumb_Down"
-  | "Thumb_Up";
+  | "Thumb_Up"
+  | "Thumb_Down";
 
-export interface Spell {
-  id: SpellId;
+export const SLOT_GESTURES: Gesture[] = ["Open_Palm", "Closed_Fist", "Pointing_Up", "Victory", "ILoveYou"];
+
+export const SIGN: Record<Gesture, string> = {
+  Open_Palm: "Open palm",
+  Closed_Fist: "Fist",
+  Pointing_Up: "Point up",
+  Victory: "Peace sign",
+  ILoveYou: "Rock sign",
+  Thumb_Up: "Thumbs up",
+  Thumb_Down: "Thumbs down",
+};
+
+export interface Skill {
+  id: SkillId;
   name: string;
-  key: string;
+  char: CharId;
+  slot: number;
   /** the word to show people; any of `words` also works */
   say: string;
-  /** spoken words that cast it, longest first so "fireball" wins over "fire" */
   words: string[];
-  gesture: Gesture;
-  sign: string;
-  color: string;
-  hex: number;
   cooldown: number;
   blurb: string;
 }
 
-export const SPELLS: Spell[] = [
+export interface Character {
+  id: CharId;
+  name: string;
+  title: string;
+  color: string;
+  hex: number;
+  /** words that switch to this character */
+  words: string[];
+  skills: Skill[];
+}
+
+type Def = Omit<Skill, "char" | "slot">;
+
+const sk = (char: CharId, defs: Def[]): Skill[] => defs.map((d, slot) => ({ ...d, char, slot }));
+
+export const CHARACTERS: Character[] = [
   {
-    id: "fireball",
-    name: "Fireball",
-    key: "1",
-    say: "fireball",
-    words: ["fireball", "fire ball", "fireballs", "flame", "blaze", "burn", "fire"],
-    gesture: "Open_Palm",
-    sign: "Open palm",
+    id: "fire",
+    name: "Fire",
+    title: "Pyromancer",
     color: "#ff6a1f",
     hex: 0xff6a1f,
-    cooldown: 0.55,
-    blurb: "Sets the wood alight. Fire spreads leaf to leaf.",
+    words: ["fire"],
+    skills: sk("fire", [
+      {
+        id: "fireball",
+        name: "Fireball",
+        say: "fireball",
+        words: ["fireball", "fire ball", "fireballs"],
+        cooldown: 0.5,
+        blurb: "A bolt of fire. Wood catches and the flames spread.",
+      },
+      {
+        id: "meteor",
+        name: "Meteor",
+        say: "meteor",
+        words: ["meteorite", "meteor", "asteroid", "comet"],
+        cooldown: 2.6,
+        blurb: "A burning rock from the sky, with a shockwave.",
+      },
+      {
+        id: "flamethrower",
+        name: "Flamethrower",
+        say: "flamethrower",
+        words: ["flamethrower", "flame thrower", "flames", "flame"],
+        cooldown: 2.2,
+        blurb: "A stream of fire you can sweep across the trees.",
+      },
+      {
+        id: "eruption",
+        name: "Eruption",
+        say: "eruption",
+        words: ["eruption", "erupt", "volcano", "magma", "lava"],
+        cooldown: 3,
+        blurb: "Lava bursts up from the ground under the target.",
+      },
+      {
+        id: "inferno",
+        name: "Inferno",
+        say: "inferno",
+        words: ["inferno", "firestorm", "fire storm", "blaze"],
+        cooldown: 4,
+        blurb: "Sets a whole crown ablaze at once.",
+      },
+    ]),
   },
   {
-    id: "meteor",
-    name: "Meteor",
-    key: "2",
-    say: "meteor",
-    words: ["meteorite", "meteor", "asteroid", "comet", "impact"],
-    gesture: "Closed_Fist",
-    sign: "Fist",
-    color: "#ffb347",
-    hex: 0xffb347,
-    cooldown: 2.4,
-    blurb: "Calls a burning rock down from the sky.",
+    id: "earth",
+    name: "Earth",
+    title: "Geomancer",
+    color: "#d0954f",
+    hex: 0xd0954f,
+    words: ["earth"],
+    skills: sk("earth", [
+      {
+        id: "rockfall",
+        name: "Rockfall",
+        say: "rockfall",
+        words: ["rockfall", "rock fall", "landslide", "rock slide", "rocks"],
+        cooldown: 2.2,
+        blurb: "A shower of stones over the target.",
+      },
+      {
+        id: "boulder",
+        name: "Boulder",
+        say: "boulder",
+        words: ["boulder", "boulders", "stone"],
+        cooldown: 1.2,
+        blurb: "A heavy rock thrown in an arc. Hits hard.",
+      },
+      {
+        id: "spikes",
+        name: "Stone Spikes",
+        say: "spikes",
+        words: ["stone spikes", "stone spike", "spikes", "spike"],
+        cooldown: 2.4,
+        blurb: "Spikes of rock burst up through the trunk.",
+      },
+      {
+        id: "fissure",
+        name: "Fissure",
+        say: "fissure",
+        words: ["fissure", "crack", "split", "rift"],
+        cooldown: 2.8,
+        blurb: "The ground splits and cuts the trunk at its base.",
+      },
+      {
+        id: "quake",
+        name: "Quake",
+        say: "quake",
+        words: ["earthquake", "quake", "tremor"],
+        cooldown: 5,
+        blurb: "Shakes every tree nearby, cracking roots and dropping leaves.",
+      },
+    ]),
+  },
+  {
+    id: "gravity",
+    name: "Gravity",
+    title: "Voidwalker",
+    color: "#b9a4ee",
+    hex: 0xb9a4ee,
+    words: ["gravity"],
+    skills: sk("gravity", [
+      {
+        id: "repulse",
+        name: "Repulse",
+        say: "repulse",
+        words: ["repulse", "repel", "push", "shockwave"],
+        cooldown: 1.2,
+        blurb: "Blasts the target away from you, and anything lying around.",
+      },
+      {
+        id: "crush",
+        name: "Crush",
+        say: "crush",
+        words: ["crush", "gravity well", "compress", "slam"],
+        cooldown: 2.8,
+        blurb: "Presses a column of the tree flat from the top down.",
+      },
+      {
+        id: "lift",
+        name: "Lift",
+        say: "lift",
+        words: ["levitate", "lift", "float"],
+        cooldown: 2.2,
+        blurb: "Tears a chunk out, holds it in the air, then drops it.",
+      },
+      {
+        id: "blackhole",
+        name: "Black Hole",
+        say: "black hole",
+        words: ["black hole", "blackhole", "void", "vanish"],
+        cooldown: 3.4,
+        blurb: "A hole in the air that eats whatever it touches.",
+      },
+      {
+        id: "singularity",
+        name: "Singularity",
+        say: "singularity",
+        words: ["singularity", "supernova", "implode", "collapse"],
+        cooldown: 5,
+        blurb: "Pulls everything into orbit, then throws it all outward.",
+      },
+    ]),
+  },
+  {
+    id: "water",
+    name: "Water",
+    title: "Tidecaller",
+    color: "#4fb0e8",
+    hex: 0x4fb0e8,
+    words: ["water"],
+    skills: sk("water", [
+      {
+        id: "torrent",
+        name: "Torrent",
+        say: "torrent",
+        words: ["torrent", "water jet", "jet", "spray", "splash"],
+        cooldown: 2,
+        blurb: "A jet that blasts leaves off and puts fires out.",
+      },
+      {
+        id: "tidal",
+        name: "Tidal Wave",
+        say: "tidal wave",
+        words: ["tidal wave", "tsunami", "wave", "flood"],
+        cooldown: 4.5,
+        blurb: "A wall of water that rolls through the grove.",
+      },
+      {
+        id: "geyser",
+        name: "Geyser",
+        say: "geyser",
+        words: ["geyser", "fountain", "burst"],
+        cooldown: 2.4,
+        blurb: "Water erupts upward through the trunk.",
+      },
+      {
+        id: "blade",
+        name: "Water Blade",
+        say: "water blade",
+        words: ["water blade", "blade", "slice", "cut"],
+        cooldown: 1.6,
+        blurb: "A thin spinning disc that slices straight through wood.",
+      },
+      {
+        id: "monsoon",
+        name: "Monsoon",
+        say: "monsoon",
+        words: ["monsoon", "downpour", "deluge", "rain"],
+        cooldown: 5,
+        blurb: "A cloudburst that drowns fires and beats the leaves down.",
+      },
+    ]),
+  },
+  {
+    id: "ice",
+    name: "Ice",
+    title: "Frostbinder",
+    color: "#9fe3ff",
+    hex: 0x9fe3ff,
+    words: ["ice"],
+    skills: sk("ice", [
+      {
+        id: "blizzard",
+        name: "Blizzard",
+        say: "blizzard",
+        words: ["blizzard", "snowstorm", "freeze", "frost"],
+        cooldown: 2.2,
+        blurb: "A freezing gale. Frozen wood turns brittle.",
+      },
+      {
+        id: "avalanche",
+        name: "Avalanche",
+        say: "avalanche",
+        words: ["avalanche", "icefall", "hail"],
+        cooldown: 3.2,
+        blurb: "Blocks of ice drop from the sky and freeze where they land.",
+      },
+      {
+        id: "glacier",
+        name: "Glacier",
+        say: "glacier",
+        words: ["glacier", "ice spike", "iceberg"],
+        cooldown: 2.8,
+        blurb: "A spike of ice bursts up through the trunk.",
+      },
+      {
+        id: "shard",
+        name: "Ice Shard",
+        say: "ice shard",
+        words: ["ice shard", "shards", "shard", "icicle"],
+        cooldown: 0.5,
+        blurb: "A quick shard that freezes, or shatters what is frozen.",
+      },
+      {
+        id: "shatter",
+        name: "Shatter",
+        say: "shatter",
+        words: ["shatter", "smash", "break"],
+        cooldown: 2.5,
+        blurb: "Every frozen voxel nearby bursts at once.",
+      },
+    ]),
   },
   {
     id: "lightning",
     name: "Lightning",
-    key: "3",
-    say: "lightning",
-    words: ["lightning", "lightening", "thunder", "bolt", "storm", "zap"],
-    gesture: "Pointing_Up",
-    sign: "Point up",
-    color: "#ffe680",
-    hex: 0xffe680,
-    cooldown: 1.1,
-    blurb: "Splits the crown straight down the middle.",
+    title: "Stormcaller",
+    color: "#ffe14d",
+    hex: 0xffe14d,
+    words: ["lightning", "lightening", "electric"],
+    skills: sk("lightning", [
+      {
+        id: "chain",
+        name: "Chain Lightning",
+        say: "chain lightning",
+        words: ["chain lightning", "chain", "arc"],
+        cooldown: 2,
+        blurb: "Strikes the target, then arcs to the trees around it.",
+      },
+      {
+        id: "thunderclap",
+        name: "Thunderclap",
+        say: "thunderclap",
+        words: ["thunderclap", "thunder clap", "thunder", "clap"],
+        cooldown: 2.4,
+        blurb: "A shockwave around you that blows everything back.",
+      },
+      {
+        id: "smite",
+        name: "Smite",
+        say: "smite",
+        words: ["smite", "lightning bolt", "bolt", "strike"],
+        cooldown: 2.6,
+        blurb: "One huge bolt that splits a trunk from top to bottom.",
+      },
+      {
+        id: "ball",
+        name: "Ball Lightning",
+        say: "ball lightning",
+        words: ["ball lightning", "plasma ball", "orb", "ball"],
+        cooldown: 3,
+        blurb: "A slow crackling orb that bores a tunnel through wood.",
+      },
+      {
+        id: "overcharge",
+        name: "Overcharge",
+        say: "overcharge",
+        words: ["overcharge", "overload", "charge"],
+        cooldown: 3.5,
+        blurb: "Charges the wood with sparks for a moment, then it bursts.",
+      },
+    ]),
   },
   {
-    id: "frost",
-    name: "Frost",
-    key: "4",
-    say: "freeze",
-    words: ["blizzard", "freeze", "frozen", "frost", "ice", "cold"],
-    gesture: "Victory",
-    sign: "Peace sign",
-    color: "#9fe3ff",
-    hex: 0x9fe3ff,
-    cooldown: 0.8,
-    blurb: "Puts out fire. Frozen wood shatters on the next hit.",
-  },
-  {
-    id: "gust",
-    name: "Gust",
-    key: "5",
-    say: "gust",
-    words: ["whirlwind", "hurricane", "tornado", "gust", "wind", "blow"],
-    gesture: "ILoveYou",
-    sign: "Rock sign",
-    color: "#f3ebdd",
-    hex: 0xf3ebdd,
-    cooldown: 1.0,
-    blurb: "Strips the leaves and fans the flames.",
-  },
-  {
-    id: "void",
-    name: "Void",
-    key: "6",
-    say: "void",
-    words: ["black hole", "blackhole", "obliterate", "oblivion", "vanish", "void"],
-    gesture: "Thumb_Down",
-    sign: "Thumbs down",
-    color: "#b9a4ee",
-    hex: 0xb9a4ee,
-    cooldown: 3.0,
-    blurb: "Opens a hole in the air that eats whatever it touches.",
-  },
-  {
-    id: "regrow",
-    name: "Regrow",
-    key: "7",
-    say: "regrow",
-    words: ["regrow", "restore", "revive", "bloom", "heal", "grow"],
-    gesture: "Thumb_Up",
-    sign: "Thumbs up",
-    color: "#9bdcab",
-    hex: 0x9bdcab,
-    cooldown: 2.0,
-    blurb: "Grows the tree back, good as new.",
+    id: "wind",
+    name: "Wind",
+    title: "Skydancer",
+    color: "#a8e0c8",
+    hex: 0xa8e0c8,
+    words: ["wind", "air"],
+    skills: sk("wind", [
+      {
+        id: "gust",
+        name: "Gust",
+        say: "gust",
+        words: ["gust", "breeze", "blow"],
+        cooldown: 0.9,
+        blurb: "Strips the leaves off the side facing you.",
+      },
+      {
+        id: "tornado",
+        name: "Tornado",
+        say: "tornado",
+        words: ["tornado", "twister", "whirlwind"],
+        cooldown: 5,
+        blurb: "A twister that wanders the grove, ripping up leaves and wood.",
+      },
+      {
+        id: "updraft",
+        name: "Updraft",
+        say: "updraft",
+        words: ["updraft", "uplift", "launch"],
+        cooldown: 2.2,
+        blurb: "Throws a column of the tree straight up into the sky.",
+      },
+      {
+        id: "slash",
+        name: "Air Slash",
+        say: "air slash",
+        words: ["air slash", "wind slash", "slash"],
+        cooldown: 1.4,
+        blurb: "A blade of air that cuts the tree down the middle.",
+      },
+      {
+        id: "hurricane",
+        name: "Hurricane",
+        say: "hurricane",
+        words: ["hurricane", "cyclone", "gale"],
+        cooldown: 7,
+        blurb: "A gale across the whole grove. Leaves fly and fires roar.",
+      },
+    ]),
   },
 ];
 
-export const SPELL: Record<SpellId, Spell> = Object.fromEntries(SPELLS.map((s) => [s.id, s])) as Record<
-  SpellId,
-  Spell
+export const CHAR: Record<CharId, Character> = Object.fromEntries(CHARACTERS.map((c) => [c.id, c])) as Record<
+  CharId,
+  Character
 >;
 
-export const SPELL_BY_GESTURE: Partial<Record<string, SpellId>> = Object.fromEntries(
-  SPELLS.map((s) => [s.gesture, s.id]),
-);
+export const SKILL: Record<SkillId, Skill> = Object.fromEntries(
+  CHARACTERS.flatMap((c) => c.skills).map((s) => [s.id, s]),
+) as Record<SkillId, Skill>;
 
-/** one regex for every spoken word, longest alternatives first */
-const WORD_TO_SPELL = new Map<string, SpellId>();
-for (const s of SPELLS) for (const w of s.words) WORD_TO_SPELL.set(w, s.id);
-const WORDS = [...WORD_TO_SPELL.keys()].sort((a, b) => b.length - a.length);
-const WORD_RE = new RegExp(`\\b(${WORDS.map((w) => w.replace(/ /g, "\\s+")).join("|")})\\b`, "gi");
+export const charColor = (id: CharId) => CHAR[id].color;
 
-/** every spell named in a phrase, in the order it was said */
-export function spellsInPhrase(text: string): { id: SpellId; word: string }[] {
-  const out: { id: SpellId; word: string }[] = [];
+/* ── evolution: any two characters fuse into one ── */
+
+const FUSION_NAMES: Record<string, string> = {
+  "earth+fire": "Magma",
+  "fire+gravity": "Supernova",
+  "fire+water": "Steam",
+  "fire+ice": "Frostfire",
+  "fire+lightning": "Plasma",
+  "fire+wind": "Firestorm",
+  "earth+gravity": "Tectonic",
+  "earth+water": "Quagmire",
+  "earth+ice": "Permafrost",
+  "earth+lightning": "Magnetite",
+  "earth+wind": "Sandstorm",
+  "gravity+water": "Maelstrom",
+  "gravity+ice": "Comet",
+  "gravity+lightning": "Quasar",
+  "gravity+wind": "Vortex",
+  "ice+water": "Tundra",
+  "lightning+water": "Tempest",
+  "water+wind": "Typhoon",
+  "ice+lightning": "Aurora",
+  "ice+wind": "Whiteout",
+  "lightning+wind": "Thunderhead",
+};
+
+export const fusionKey = (a: CharId, b: CharId) => [a, b].sort().join("+");
+export const fusionName = (a: CharId, b: CharId) => FUSION_NAMES[fusionKey(a, b)] ?? `${CHAR[a].name}-${CHAR[b].name}`;
+/** how long an evolved form lasts, in seconds */
+export const FUSION_SECS = 30;
+/** voxels to destroy to fill the evolution meter */
+export const EVOLVE_VOXELS = 6000;
+
+/* ── voice: one regex for every spoken word, longest first ── */
+
+export type Command = { kind: "skill"; id: SkillId } | { kind: "char"; id: CharId } | { kind: "evolve" };
+
+const WORDS = new Map<string, Command>();
+for (const w of ["evolve", "evolution", "fuse", "fusion", "merge"]) WORDS.set(w, { kind: "evolve" });
+for (const c of CHARACTERS) {
+  for (const w of c.words) WORDS.set(w, { kind: "char", id: c.id });
+  for (const s of c.skills) for (const w of s.words) WORDS.set(w, { kind: "skill", id: s.id });
+}
+const SORTED = [...WORDS.keys()].sort((a, b) => b.length - a.length);
+const WORD_RE = new RegExp(`\\b(${SORTED.map((w) => w.replace(/ /g, "\\s+")).join("|")})\\b`, "gi");
+
+/** every skill or character named in a phrase, in the order it was said */
+export function commandsInPhrase(text: string): { cmd: Command; word: string }[] {
+  const out: { cmd: Command; word: string }[] = [];
   for (const m of text.toLowerCase().matchAll(WORD_RE)) {
     const word = m[1].replace(/\s+/g, " ");
-    const id = WORD_TO_SPELL.get(word);
-    if (id) out.push({ id, word });
+    const cmd = WORDS.get(word);
+    if (cmd) out.push({ cmd, word });
   }
   return out;
 }

@@ -6,9 +6,9 @@ import * as THREE from "three";
  * and Carlos keeping watch from his rock. Day follows light mode; dusk follows dark mode.
  */
 
-export const CLEARING = 19.5; // how far from the tree you can walk
-const TS = 0.75; // ground voxel size
-const EXTENT = 56;
+export const CLEARING = 40; // how far from the Elder Tree you can walk
+const TS = 1; // ground voxel size
+const EXTENT = 92;
 
 function rng(seed: number) {
   return () => {
@@ -121,7 +121,14 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
-export function buildWorld(scene: THREE.Scene) {
+/** where the trees stand, so rocks keep clear and the grass turns to soil around each trunk */
+export interface Plot {
+  x: number;
+  z: number;
+  soil: number;
+}
+
+export function buildWorld(scene: THREE.Scene, plots: Plot[], carlosAt: [number, number], shadowSize: number) {
   const rand = rng(7);
   const disposables: { dispose: () => void }[] = [];
   const box = new THREE.BoxGeometry(1, 1, 1);
@@ -175,20 +182,20 @@ export function buildWorld(scene: THREE.Scene) {
   scene.add(sky);
   disposables.push(skyGeo, skyMat);
 
-  scene.fog = new THREE.Fog(0xffffff, 38, 210);
+  scene.fog = new THREE.Fog(0xffffff, 70, 300);
 
   const hemi = new THREE.HemisphereLight(0xffffff, 0x000000, 1);
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xffffff, 2);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(shadowSize, shadowSize);
   const sc = sun.shadow.camera;
-  sc.left = -26;
-  sc.right = 26;
-  sc.top = 26;
-  sc.bottom = -26;
+  sc.left = -52;
+  sc.right = 52;
+  sc.top = 52;
+  sc.bottom = -52;
   sc.near = 1;
-  sc.far = 140;
+  sc.far = 340;
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.03;
   scene.add(sun, sun.target);
@@ -240,7 +247,8 @@ export function buildWorld(scene: THREE.Scene) {
       const h = groundHeight(x, z);
       const v = noise2(x * 0.09, z * 0.09) * 0.75 + h2(gx, gz) * 0.35;
       let c = GRASS[Math.min(GRASS.length - 1, Math.floor(v * GRASS.length))];
-      if (r < 4.2 + noise2(x, z) * 1.6) c = h2(gx, gz + 9) < 0.5 ? 0x7a4a2b : 0x8a5a36; // bare soil around the roots
+      for (const p of plots)
+        if (Math.hypot(x - p.x, z - p.z) < p.soil + noise2(x, z) * 1.8) c = h2(gx, gz + 9) < 0.5 ? 0x7a4a2b : 0x8a5a36; // bare soil around the roots
       caps.push([x, h - TS / 2, z, TS, TS, TS, c]);
       if (h > 0) {
         const stripe = h2(gx + 3, gz) < 0.5 ? 0x7a4a2b : 0x6b4526;
@@ -259,9 +267,9 @@ export function buildWorld(scene: THREE.Scene) {
   const tufts: number[][] = [];
   const blooms: number[][] = [];
   const FLOWERS = [0xe58aa0, 0xf3ebdd, 0xff6a1f, 0x9a86d6, 0xf5bd4a, 0xf4a3b5];
-  for (let i = 0; i < 2400; i++) {
+  for (let i = 0; i < 7000; i++) {
     const a = rand() * Math.PI * 2;
-    const r = 4.5 + Math.sqrt(rand()) * (CLEARING + 4);
+    const r = 6 + Math.sqrt(rand()) * (CLEARING + 4);
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
     const gy = groundAt(x, z);
@@ -290,13 +298,18 @@ export function buildWorld(scene: THREE.Scene) {
     rocks.push([x - s * 0.35, gy + s * 0.2, z + s * 0.3, s * 0.7, s * 0.45, s * 0.6, ROCK[2], rand()]);
     if (collide) colliders.push({ x, z, r: s * 0.85 });
   };
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0, placed = 0; i < 200 && placed < 22; i++) {
     const a = rand() * Math.PI * 2;
-    const r = 11 + rand() * 9;
-    rock(Math.cos(a) * r, Math.sin(a) * r, 0.5 + rand() * 0.9, r < CLEARING);
+    const r = 14 + rand() * 27;
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r;
+    if (plots.some((p) => Math.hypot(x - p.x, z - p.z) < p.soil + 3)) continue;
+    if (Math.hypot(x - carlosAt[0], z - carlosAt[1]) < 4) continue;
+    rock(x, z, 0.5 + rand() * 1.1, r < CLEARING);
+    placed++;
   }
   // Carlos's rock: one flat slab to sit on, pebbles round the foot
-  const CARLOS: [number, number] = [-7.5, 8.5];
+  const CARLOS = carlosAt;
   {
     const [x, z] = CARLOS;
     rocks.push([x, 0.5, z, 2.3, 1.0, 1.9, ROCK[0], 0.3]);
@@ -310,9 +323,9 @@ export function buildWorld(scene: THREE.Scene) {
 
   const pines: number[][] = [];
   const PINE = [0x2a5c3d, 0x2f6a46, 0x1f4f3e, 0x2c5f55, 0x356f4a];
-  for (let i = 0; i < 150; i++) {
+  for (let i = 0; i < 230; i++) {
     const a = rand() * Math.PI * 2;
-    const r = CLEARING + 3 + rand() * 31;
+    const r = CLEARING + 4 + rand() * (EXTENT - CLEARING - 8);
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
     const gy = groundAt(x, z);
@@ -335,18 +348,18 @@ export function buildWorld(scene: THREE.Scene) {
   const MTN = [0x2f6f70, 0x3d7a74, 0x2a5f63, 0x467f78];
   for (let i = 0; i < 34; i++) {
     const a = (i / 34) * Math.PI * 2 + rand() * 0.15;
-    const r = 120 + rand() * 60;
+    const r = 170 + rand() * 70;
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
-    const H = 22 + rand() * 42;
-    const W = 26 + rand() * 24;
+    const H = 30 + rand() * 55;
+    const W = 34 + rand() * 30;
     const c = MTN[Math.floor(rand() * MTN.length)];
     const steps = 5;
     for (let s = 0; s < steps; s++) {
       const k = 1 - s / steps;
       peaks.push([x, (H * s) / steps + H / steps / 2 - 2, z, W * k, H / steps + 0.5, W * k * 0.8, c, a]);
     }
-    if (H > 48) peaks.push([x, H + 1, z, W * 0.2, 3, W * 0.16, 0xf3ebdd, a]);
+    if (H > 62) peaks.push([x, H + 1, z, W * 0.2, 3, W * 0.16, 0xf3ebdd, a]);
   }
   boxes(peaks, std(), false);
 
@@ -357,11 +370,11 @@ export function buildWorld(scene: THREE.Scene) {
   const cloudList: number[][] = [];
   for (let i = 0; i < 14; i++) {
     const a = rand() * Math.PI * 2;
-    const r = 70 + rand() * 120;
+    const r = 90 + rand() * 150;
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
-    const y = 45 + rand() * 30;
-    const s = 3 + rand() * 4;
+    const y = 70 + rand() * 40;
+    const s = 4 + rand() * 6;
     const puffs = 4 + Math.floor(rand() * 4);
     for (let p = 0; p < puffs; p++) {
       cloudList.push([
@@ -448,12 +461,12 @@ export function buildWorld(scene: THREE.Scene) {
     hemi.intensity = p.hemiI;
     sun.color.setHex(p.sun);
     sun.intensity = p.sunI;
-    sun.position.set(...p.sunDir).normalize().multiplyScalar(60);
+    sun.position.set(...p.sunDir).normalize().multiplyScalar(160);
     discMat.color.setHex(p.disc);
     disc.position.set(...p.sunDir).normalize().multiplyScalar(400);
     starMat.opacity = p.stars;
     cloudMat.color.setHex(isDusk ? 0x4f7a74 : 0xffffff);
-    cloudMat.emissive.setHex(isDusk ? 0x3a2418 : 0x3a3a30);
+    cloudMat.emissive.setHex(isDusk ? 0x16302d : 0x3a3a30);
   };
   setPalette(false);
 

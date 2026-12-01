@@ -164,6 +164,16 @@ export class GroveSfx {
     this.tone(140, 0.9, "square", 0.025, 70, 0.1);
   }
 
+  splash() {
+    this.hiss(0.9, 0.45, "bandpass", 1800, 500, 0, 0.02, 0.7);
+    this.hiss(0.5, 0.25, "highpass", 3000, 1500, 0.05, 0.01);
+  }
+
+  rumble(dur: number) {
+    this.hiss(dur, 0.6, "lowpass", 160, 70, 0, 0.25, 1);
+    this.tone(42, dur, "sine", 0.35, 36);
+  }
+
   shatter() {
     [2400, 3100, 1900].forEach((f, i) => this.tone(f, 0.25, "triangle", 0.06, f * 0.7, i * 0.03));
     this.hiss(0.35, 0.3, "highpass", 5000, 2500, 0, 0.003);

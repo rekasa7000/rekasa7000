@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { glowBox, glowMaterial, writeTS, VS } from "./tree";
+import { glowBox, glowMaterial, writeTS } from "./tree";
 
 /** Effects: loose voxels that tumble and settle, square particles, and felled chunks of tree. */
 
@@ -9,13 +9,16 @@ export type GroundFn = (x: number, z: number) => number;
 
 export interface DebrisOpts {
   life?: number;
+  /** edge length in metres */
   size?: number;
   grav?: number;
   drag?: number;
   glow?: number;
   spin?: number;
-  /** 1: pulled into the void instead of falling */
-  pulled?: boolean;
+  /** 1: swallowed by the hole, 2: held in orbit around it */
+  pulled?: 0 | 1 | 2;
+  /** a group id, so a later effect (a slam) can find these pieces again */
+  tag?: number;
   /** how much the wind pushes it (leaves: 1, wood: small) */
   float?: number;
 }
@@ -41,6 +44,7 @@ export class Debris {
   private drag: Float32Array;
   private flt: Float32Array;
   private pulled: Uint8Array;
+  private tag: Uint16Array;
   private col: Float32Array;
   private glow: Float32Array;
   private glowAttr: THREE.InstancedBufferAttribute;
@@ -69,6 +73,7 @@ export class Debris {
     this.drag = f();
     this.flt = f();
     this.pulled = new Uint8Array(cap);
+    this.tag = new Uint16Array(cap);
     const { geo, glow } = glowBox(cap);
     this.glowAttr = glow;
     this.glow = glow.array as Float32Array;
@@ -112,11 +117,12 @@ export class Debris {
     this.wy[i] = (Math.random() - 0.5) * spin;
     this.wz[i] = (Math.random() - 0.5) * spin;
     this.life[i] = (o.life ?? 7) * (0.8 + Math.random() * 0.4);
-    this.size[i] = o.size ?? 0.92;
+    this.size[i] = o.size ?? 0.28;
     this.grav[i] = o.grav ?? 18;
     this.drag[i] = o.drag ?? 0.15;
     this.flt[i] = o.float ?? 0.1;
-    this.pulled[i] = o.pulled ? 1 : 0;
+    this.pulled[i] = o.pulled ?? 0;
+    this.tag[i] = o.tag ?? 0;
     this.col[i * 3] = r;
     this.col[i * 3 + 1] = g;
     this.col[i * 3 + 2] = b;
@@ -131,6 +137,77 @@ export class Debris {
   /** shorten every life, used when the tree regrows so the old pieces clear away */
   fadeAll(max: number) {
     for (let i = 0; i < this.count; i++) this.life[i] = Math.min(this.life[i], max * (0.4 + Math.random() * 0.6));
+  }
+
+  /** everything with this tag drops hard */
+  slam(tag: number, vy: number, grav: number) {
+    for (let i = 0; i < this.count; i++)
+      if (this.tag[i] === tag) {
+        this.vy[i] = vy * (0.8 + Math.random() * 0.4);
+        this.vx[i] *= 0.2;
+        this.vz[i] *= 0.2;
+        this.grav[i] = grav;
+        this.drag[i] = 0.05;
+        this.tag[i] = 0;
+      }
+  }
+
+  /** let go of everything in orbit, flinging it outward from the centre */
+  release(x: number, y: number, z: number, speed: number) {
+    for (let i = 0; i < this.count; i++) {
+      if (this.pulled[i] !== 2) continue;
+      this.pulled[i] = 0;
+      const dx = this.px[i] - x;
+      const dy = this.py[i] - y;
+      const dz = this.pz[i] - z;
+      const d = Math.hypot(dx, dy, dz) || 1;
+      const s = speed * (0.6 + Math.random() * 0.8);
+      this.vx[i] = (dx / d) * s;
+      this.vy[i] = (dy / d) * s + speed * 0.3;
+      this.vz[i] = (dz / d) * s;
+      this.life[i] = Math.max(this.life[i], 6);
+    }
+  }
+
+  /** shove loose pieces near a point, along a direction or straight out from it */
+  impulse(x: number, y: number, z: number, r: number, strength: number, dir?: { x: number; z: number }) {
+    for (let i = 0; i < this.count; i++) {
+      if (this.pulled[i]) continue;
+      const dx = this.px[i] - x;
+      const dy = this.py[i] - y;
+      const dz = this.pz[i] - z;
+      const d = Math.hypot(dx, dy, dz);
+      if (d > r) continue;
+      const k = strength * (1 - d / r);
+      if (dir) {
+        this.vx[i] += dir.x * k;
+        this.vz[i] += dir.z * k;
+      } else {
+        this.vx[i] += (dx / (d || 1)) * k;
+        this.vz[i] += (dz / (d || 1)) * k;
+      }
+      this.vy[i] += k * 0.45;
+      this.wx[i] += (Math.random() - 0.5) * k;
+      this.wz[i] += (Math.random() - 0.5) * k;
+    }
+  }
+
+  /** spin loose pieces around an upright axis and lift them: a twister */
+  swirl(x: number, z: number, r: number, spin: number, lift: number, dt: number) {
+    for (let i = 0; i < this.count; i++) {
+      if (this.pulled[i]) continue;
+      const dx = this.px[i] - x;
+      const dz = this.pz[i] - z;
+      const d = Math.hypot(dx, dz);
+      if (d > r || this.py[i] > 22) continue;
+      const k = 1 - d / r;
+      const inv = 1 / (d || 1);
+      // round the axis, a little inward, and up
+      this.vx[i] += (-dz * inv * spin - dx * inv * spin * 0.35) * k * dt;
+      this.vz[i] += (dx * inv * spin - dz * inv * spin * 0.35) * k * dt;
+      this.vy[i] += lift * k * dt;
+      this.life[i] = Math.max(this.life[i], 2);
+    }
   }
 
   private kill(i: number) {
@@ -154,6 +231,7 @@ export class Debris {
     this.drag[i] = this.drag[j];
     this.flt[i] = this.flt[j];
     this.pulled[i] = this.pulled[j];
+    this.tag[i] = this.tag[j];
     this.col[i * 3] = this.col[j * 3];
     this.col[i * 3 + 1] = this.col[j * 3 + 1];
     this.col[i * 3 + 2] = this.col[j * 3 + 2];
@@ -164,7 +242,7 @@ export class Debris {
     dt: number,
     ground: GroundFn,
     wind: THREE.Vector3,
-    hole: { x: number; y: number; z: number; on: boolean },
+    hole: { x: number; y: number; z: number; on: boolean; ring: number },
     onSwallow: (x: number, y: number, z: number) => void,
   ) {
     const m = this.mat;
@@ -179,12 +257,14 @@ export class Debris {
         const dy = hole.y - this.py[i];
         const dz = hole.z - this.pz[i];
         const d = Math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-4;
-        if (d < 0.35) {
+        const orbit = this.pulled[i] === 2;
+        if (!orbit && d < 0.35) {
           onSwallow(this.px[i], this.py[i], this.pz[i]);
           this.kill(i);
           continue;
         }
-        const a = Math.min(90, 26 / (d * 0.6 + 0.2));
+        // orbiting pieces are pushed back out once they get close, so they circle
+        const a = orbit ? (d < hole.ring ? -30 : 22) : Math.min(90, 26 / (d * 0.6 + 0.2));
         // pull in, with a swirl around the vertical axis
         this.vx[i] += ((dx / d) * a - (dz / d) * a * 0.55) * dt;
         this.vy[i] += (dy / d) * a * dt;
@@ -193,7 +273,8 @@ export class Debris {
         this.vx[i] *= damp;
         this.vy[i] *= damp;
         this.vz[i] *= damp;
-        life = Math.min(life, d * 1.2);
+        if (!orbit) life = Math.min(life, d * 1.2);
+        else this.life[i] = Math.max(this.life[i], 1.5);
       } else {
         const k = this.drag[i];
         const fl = this.flt[i];
@@ -207,7 +288,7 @@ export class Debris {
       this.rx[i] += this.wx[i] * dt;
       this.ry[i] += this.wy[i] * dt;
       this.rz[i] += this.wz[i] * dt;
-      const s = this.size[i] * VS * Math.max(0, Math.min(1, life));
+      const s = this.size[i] * Math.max(0, Math.min(1, life));
       if (!this.pulled[i]) {
         const gy = ground(this.px[i], this.pz[i]) + s * 0.5;
         if (this.py[i] < gy) {
@@ -284,8 +365,11 @@ varying float vFog;
 void main() {
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
-  gl_PointSize = size * uScale / max(0.1, -mv.z);
+  float depth = max(0.1, -mv.z);
+  // capped, and faded out right in front of the camera, so nothing fills the screen
+  gl_PointSize = min(size * uScale / depth, 90.0);
   vTint = tint;
+  vTint.a *= smoothstep(0.8, 3.0, depth);
   vFog = smoothstep(uNear, uFar, -mv.z);
 }`;
 
@@ -470,9 +554,12 @@ export class Chunk {
   done = false;
   private probe = new THREE.Vector3();
   private samples: number[] = [];
+  /** tall pieces topple slowly, like a real felled tree */
+  private alpha = 2.4;
 
   constructor(
     scene: THREE.Scene,
+    public vs: number,
     pivot: THREE.Vector3,
     away: THREE.Vector3,
     positions: Float32Array,
@@ -494,7 +581,7 @@ export class Chunk {
     this.mesh = new THREE.InstancedMesh(geo, glowMaterial(), n);
     this.mesh.instanceColor = new THREE.InstancedBufferAttribute(colors.slice(), 3);
     const arr = this.mesh.instanceMatrix.array as Float32Array;
-    for (let i = 0; i < n; i++) writeTS(arr, i, this.local[i * 3], this.local[i * 3 + 1], this.local[i * 3 + 2], VS);
+    for (let i = 0; i < n; i++) writeTS(arr, i, this.local[i * 3], this.local[i * 3 + 1], this.local[i * 3 + 2], vs);
     this.mesh.castShadow = true;
     this.mesh.frustumCulled = false;
     this.group.add(this.mesh);
@@ -514,9 +601,11 @@ export class Chunk {
       const d = Math.hypot(this.local[i * 3], this.local[i * 3 + 1], this.local[i * 3 + 2]);
       if (d > far) far = d;
     }
+    this.alpha = Math.min(3, 15 / Math.max(2, far));
+    const every = Math.max(1, Math.floor(n / 400));
     for (let i = 0; i < n; i++) {
       const d = Math.hypot(this.local[i * 3], this.local[i * 3 + 1], this.local[i * 3 + 2]);
-      if (d > far * 0.7 || i % 97 === 0) this.samples.push(i);
+      if ((d > far * 0.8 && i % Math.max(1, every >> 2) === 0) || i % every === 0) this.samples.push(i);
     }
   }
 
@@ -532,7 +621,7 @@ export class Chunk {
       this.dropV += 14 * dt;
       this.group.position.y -= this.dropV * dt;
     }
-    this.omega += (2.4 * Math.sin(this.angle + 0.12) + 0.3) * dt;
+    this.omega += (this.alpha * Math.sin(this.angle + 0.12) + this.alpha * 0.12) * dt;
     this.angle += this.omega * dt;
     this.group.quaternion.setFromAxisAngle(this.axis, this.angle);
     this.group.updateMatrixWorld();

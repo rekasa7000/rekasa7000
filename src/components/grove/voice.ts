@@ -1,8 +1,8 @@
-import { spellsInPhrase, type SpellId } from "./spells";
+import { commandsInPhrase, type Command } from "./spells";
 
 /**
  * Voice casting through the browser's speech recognition.
- * Interim results are matched too, so a spell fires while you are still saying it.
+ * Interim results are matched too, so a skill fires while you are still saying it.
  */
 
 type VoiceState = "listening" | "off" | "unsupported" | "denied" | "error";
@@ -39,7 +39,7 @@ export function voiceSupported() {
 }
 
 export function createVoice(cb: {
-  onSpell: (id: SpellId, word: string) => void;
+  onCommand: (cmd: Command, word: string) => void;
   onHeard: (text: string, final: boolean) => void;
   onState: (s: VoiceState, msg?: string) => void;
 }) {
@@ -48,7 +48,7 @@ export function createVoice(cb: {
   let rec: Recognition | null = null;
   let active = false;
   let restartTimer = 0;
-  // how many spells each result has already cast, so a growing interim phrase never casts twice
+  // how many commands each result has already run, so a growing interim phrase never casts twice
   let fired = new Map<number, number>();
 
   const begin = () => {
@@ -65,9 +65,9 @@ export function createVoice(cb: {
         const text = r[0].transcript.trim();
         if (!text) continue;
         cb.onHeard(text, r.isFinal);
-        const found = spellsInPhrase(text);
+        const found = commandsInPhrase(text);
         const done = fired.get(i) ?? 0;
-        for (let k = done; k < found.length; k++) cb.onSpell(found[k].id, found[k].word);
+        for (let k = done; k < found.length; k++) cb.onCommand(found[k].cmd, found[k].word);
         if (found.length > done) fired.set(i, found.length);
       }
     };

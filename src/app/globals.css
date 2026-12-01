@@ -3712,7 +3712,7 @@ body:has(.grove-root) .crt-overlay {
 .grove-crosshair::after {
   content: "";
   position: absolute;
-  background: var(--g-cream);
+  background: color-mix(in srgb, var(--elem, #f3ebdd) 55%, #f3ebdd);
   box-shadow: 0 0 0 1px rgba(1, 38, 36, 0.55);
 }
 
@@ -3748,7 +3748,9 @@ body:has(.grove-root) .crt-overlay {
 }
 
 .grove-home,
-.grove-book,
+.grove-chars,
+.grove-target,
+.grove-bar,
 .grove-tools,
 .grove-tree,
 .grove-cam,
@@ -3791,40 +3793,202 @@ body:has(.grove-root) .crt-overlay {
   line-height: 1;
 }
 
-.grove-book {
+.grove-centre {
   display: flex;
-  gap: 0.4rem;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+/* character tabs */
+.grove-chars {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.3rem;
+  border-radius: 999px;
+}
+
+.grove-char {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 2.1rem;
+  padding: 0 0.8rem;
+  border-radius: 999px;
+  border: 1.5px solid transparent;
+  color: var(--g-dim);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.grove-char svg {
+  color: var(--c);
+}
+
+.grove-char:hover {
+  color: var(--g-cream);
+  border-color: color-mix(in srgb, var(--c) 50%, transparent);
+}
+
+.grove-char[aria-pressed="true"] {
+  background: var(--c);
+  border-color: var(--c);
+  color: var(--g-deep);
+}
+
+.grove-char[aria-pressed="true"] svg {
+  color: var(--g-deep);
+}
+
+.grove-chars-card {
+  margin-top: 0.55rem;
+  flex-wrap: wrap;
+  width: max-content;
+  max-width: 100%;
+}
+
+.grove-kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  margin: 0 0.2rem;
+  border-radius: 6px;
+  border: 1px solid var(--g-line);
+  font-family: var(--stack-mono);
+  font-size: 0.6875rem;
+  color: var(--g-dim);
+}
+
+/* what the crosshair is on */
+.grove-target {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.35rem 0.8rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  pointer-events: none;
+}
+
+.grove-target-name {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.grove-target-name em {
+  font-family: var(--stack-accent);
+  font-weight: 400;
+  color: #9bdcab;
+}
+
+.grove-target-bar {
+  width: 9rem;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(243, 235, 221, 0.14);
+  overflow: hidden;
+}
+
+.grove-target-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--g-orange);
+  transition: width 0.15s ease;
+}
+
+.grove-target[data-life="regrowing"] .grove-target-bar > span {
+  background: #6fae7f;
+}
+
+.grove-target-pct {
+  font-family: var(--stack-mono);
+  min-width: 2.6rem;
+  text-align: right;
+}
+
+/* bottom: caption and skill bar */
+.grove-bottom {
+  position: absolute;
+  left: 50%;
+  bottom: 1rem;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: calc(100% - 2rem);
+  pointer-events: none;
+}
+
+.grove-bar {
+  display: flex;
+  gap: 0.35rem;
   padding: 0.4rem;
-  border-radius: 16px;
+  border-radius: 18px;
+  pointer-events: auto;
 }
 
 .grove-slot {
-  position: relative;
-  width: 2.75rem;
-  height: 2.75rem;
-  display: grid;
-  place-items: center;
-  border-radius: 11px;
-  border: 1.5px solid color-mix(in srgb, var(--spell) 55%, transparent);
-  background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--spell) 32%, transparent), rgba(1, 38, 36, 0.6) 75%);
-  color: var(--spell);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  width: 5.2rem;
+  padding: 0.15rem 0.1rem 0.3rem;
+  border-radius: 12px;
+  color: var(--g-cream);
   cursor: pointer;
-  overflow: hidden;
-  transition: transform 0.12s ease, border-color 0.12s ease;
+  transition: transform 0.12s ease;
 }
 
 .grove-slot:hover {
   transform: translateY(-2px);
+}
+
+.grove-slot-face {
+  position: relative;
+  width: 3rem;
+  height: 3rem;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  border: 1.5px solid color-mix(in srgb, var(--spell) 55%, transparent);
+  background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--spell) 32%, transparent), rgba(1, 38, 36, 0.6) 75%);
+  color: var(--spell);
+  overflow: hidden;
+  transition: border-color 0.12s ease;
+}
+
+.grove-slot:hover .grove-slot-face,
+.grove-slot[data-held] .grove-slot-face {
   border-color: var(--spell);
 }
 
-.grove-slot[data-held] {
-  border-color: var(--spell);
+.grove-slot[data-held] .grove-slot-face {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--spell) 45%, transparent);
 }
 
-.grove-slot[data-firing] {
+.grove-slot[data-firing] .grove-slot-face {
   animation: grove-fire 0.5s ease-out;
+}
+
+.grove-slot-name {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1.15;
+  text-align: center;
+}
+
+.grove-slot-sign {
+  font-size: 0.5625rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--g-dim);
 }
 
 @keyframes grove-fire {
@@ -3923,7 +4087,7 @@ body:has(.grove-root) .crt-overlay {
 .grove-warn {
   position: absolute;
   left: 50%;
-  top: 4.9rem;
+  top: 7.4rem;
   transform: translateX(-50%);
   max-width: calc(100% - 2rem);
   width: max-content;
@@ -3938,7 +4102,7 @@ body:has(.grove-root) .crt-overlay {
 
 .grove-warn {
   top: auto;
-  bottom: 8.5rem;
+  bottom: 12rem;
   border-color: var(--g-orange);
 }
 
@@ -3950,11 +4114,10 @@ body:has(.grove-root) .crt-overlay {
 }
 
 .grove-caption {
-  position: absolute;
-  left: 50%;
-  bottom: 1.6rem;
-  transform: translateX(-50%);
-  max-width: calc(100% - 2rem);
+  max-width: 100%;
+  min-height: 2.9rem;
+  display: flex;
+  align-items: flex-end;
   pointer-events: none;
 }
 
@@ -4136,6 +4299,66 @@ body:has(.grove-root) .crt-overlay {
   background: linear-gradient(90deg, #ff6a1f, #f0a431 45%, #6fae7f);
   background-size: 12.5rem 100%;
   transition: width 0.2s ease;
+}
+
+.grove-meter[data-life="regrowing"] > span {
+  background: #6fae7f;
+  animation: grove-pulse 1s ease-in-out infinite;
+}
+
+/* the hand signs for this character, under the webcam */
+.grove-legend {
+  list-style: none;
+  margin: 0.25rem 0 0;
+  padding: 0.35rem 0.35rem 0.15rem;
+  border-top: 1px solid var(--g-line);
+  display: grid;
+  gap: 0.1rem;
+  font-size: 0.6875rem;
+}
+
+.grove-legend li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  color: var(--g-dim);
+}
+
+.grove-legend li b {
+  color: var(--g-cream);
+  font-weight: 600;
+}
+
+.grove-legend li[data-on] b {
+  color: var(--elem);
+}
+
+.grove-jump {
+  position: absolute;
+  right: 1rem;
+  bottom: 10rem;
+  width: 4.2rem;
+  height: 4.2rem;
+  border-radius: 50%;
+  background: var(--g-panel);
+  border: 1.5px solid var(--g-line);
+  color: var(--g-cream);
+  font-weight: 700;
+  font-size: 0.8125rem;
+  touch-action: none;
+}
+
+.grove-jump:active {
+  background: var(--g-orange);
+  color: var(--g-deep);
+}
+
+.grove-table caption {
+  caption-side: top;
+  text-align: left;
+  font-size: 0.875rem;
+  color: var(--g-dim);
+  padding-bottom: 0.4rem;
 }
 
 .grove-stats {
@@ -4381,19 +4604,49 @@ body:has(.grove-root) .crt-overlay {
   color: #7f9a94;
 }
 
+@media (max-width: 1100px) {
+  .grove-char span {
+    display: none;
+  }
+  .grove-char {
+    width: 2.3rem;
+    padding: 0;
+    justify-content: center;
+  }
+  .grove-chars-card .grove-char span {
+    display: inline;
+  }
+  .grove-chars-card .grove-char {
+    width: auto;
+    padding: 0 0.8rem;
+  }
+  .grove-tool-label {
+    display: none;
+  }
+  .grove-tool {
+    width: 2.1rem;
+    padding: 0;
+    justify-content: center;
+  }
+}
+
 @media (max-width: 860px) {
   .grove-top {
     flex-wrap: wrap;
   }
-  .grove-book {
+  .grove-centre {
     order: 3;
     width: 100%;
-    justify-content: space-between;
   }
   .grove-slot {
-    width: auto;
-    flex: 1;
-    max-width: 3rem;
+    width: 3.6rem;
+  }
+  .grove-slot-sign {
+    display: none;
+  }
+  .grove-cam,
+  .grove-tree {
+    bottom: 9.5rem;
   }
   .grove-tool-label {
     display: none;
@@ -4423,16 +4676,250 @@ body:has(.grove-root) .crt-overlay {
   .grove-cam {
     width: 9rem;
   }
-  .grove-caption {
-    bottom: 11rem;
-  }
   .grove-caption-name {
     font-size: 1.25rem;
+  }
+  .grove-slot {
+    width: 3.1rem;
+  }
+  .grove-slot-name {
+    display: none;
+  }
+  .grove-legend {
+    display: none;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .grove-flash {
+    display: none;
+  }
+}
+
+/* ---------- Spell Grove: evolution ---------- */
+
+.grove-char:disabled {
+  cursor: default;
+}
+
+.grove-char:disabled:not([aria-pressed="true"]) {
+  opacity: 0.35;
+}
+
+/* the evolve button: a ring that fills as wood is broken */
+.grove-evolve {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  width: 5.2rem;
+  padding: 0.15rem 0.1rem 0.3rem;
+  border-radius: 12px;
+  color: var(--g-cream);
+  cursor: pointer;
+  border-right: 1px solid var(--g-line);
+  margin-right: 0.2rem;
+}
+
+.grove-evolve:disabled {
+  cursor: default;
+}
+
+.grove-evolve-ring {
+  width: 3rem;
+  height: 3rem;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--g-dim);
+  background:
+    radial-gradient(circle, rgba(1, 38, 36, 0.95) 58%, transparent 60%),
+    conic-gradient(var(--a) 0deg, var(--b) calc(var(--p) * 360deg), rgba(243, 235, 221, 0.12) 0);
+}
+
+.grove-evolve[data-ready] .grove-evolve-ring,
+.grove-evolve[data-fused] .grove-evolve-ring {
+  color: var(--g-cream);
+  animation: grove-ready 1.4s ease-in-out infinite;
+}
+
+@keyframes grove-ready {
+  50% {
+    box-shadow: 0 0 18px 2px color-mix(in srgb, var(--a) 70%, transparent);
+  }
+}
+
+.grove-evolve[data-ready] .grove-slot-sign {
+  color: var(--g-orange);
+  font-weight: 700;
+}
+
+/* fused banner under the character tabs */
+.grove-fused {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.9rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  color: var(--g-deep);
+  background: linear-gradient(90deg, var(--a), var(--b));
+  pointer-events: none;
+}
+
+.grove-fused b {
+  font-family: var(--stack-display);
+  text-transform: uppercase;
+  font-weight: 400;
+  font-size: 1rem;
+  letter-spacing: 0.02em;
+}
+
+.grove-fused-time {
+  font-family: var(--stack-mono);
+  font-weight: 700;
+}
+
+/* a fused slot shows both skills */
+.grove-slot-fused .grove-slot-face {
+  border-color: color-mix(in srgb, var(--spell) 55%, transparent);
+  background:
+    radial-gradient(circle at 30% 35%, color-mix(in srgb, var(--spell) 35%, transparent), transparent 60%),
+    radial-gradient(circle at 70% 65%, color-mix(in srgb, var(--spell2) 35%, transparent), transparent 60%),
+    rgba(1, 38, 36, 0.6);
+}
+
+.grove-slot-fused .grove-slot-icon {
+  position: absolute;
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.grove-slot-icon-a {
+  left: 0.4rem;
+  top: 0.45rem;
+  color: var(--spell);
+}
+
+.grove-slot-icon-b {
+  right: 0.4rem;
+  bottom: 0.45rem;
+  color: var(--spell2);
+}
+
+.grove-slot-fused .grove-slot-name {
+  font-size: 0.5625rem;
+}
+
+/* the picker */
+.grove-picker {
+  position: relative;
+  width: min(36rem, 100%);
+}
+
+.grove-picker-x {
+  position: absolute;
+  right: 1rem;
+  top: 1rem;
+  width: 2rem;
+  height: 2rem;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--g-line);
+  color: var(--g-dim);
+  cursor: pointer;
+}
+
+.grove-picker-x:hover {
+  color: var(--g-cream);
+}
+
+.grove-heading-sm {
+  font-size: clamp(2rem, 5vw, 2.8rem);
+}
+
+.grove-pick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.grove-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: 14px;
+  border: 1.5px solid var(--g-line);
+  background: rgba(243, 235, 221, 0.04);
+  color: var(--g-cream);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.grove-pick svg {
+  color: var(--c);
+}
+
+.grove-pick span {
+  font-size: 0.6875rem;
+  color: var(--g-dim);
+}
+
+.grove-pick:hover {
+  border-color: var(--c);
+}
+
+.grove-pick[aria-pressed="true"] {
+  border-color: var(--c);
+  background: color-mix(in srgb, var(--c) 18%, transparent);
+}
+
+.grove-pick-preview {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.8125rem;
+}
+
+.grove-pick-preview li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.3rem 0;
+  border-bottom: 1px solid rgba(243, 235, 221, 0.08);
+  color: var(--g-dim);
+}
+
+.grove-pick-preview b {
+  color: var(--g-cream);
+  font-weight: 600;
+  text-align: right;
+}
+
+.grove-go:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+
+@media (max-width: 860px) {
+  .grove-evolve {
+    width: 3.6rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .grove-evolve {
+    width: 3.1rem;
+  }
+  .grove-evolve .grove-slot-name {
     display: none;
   }
 }
