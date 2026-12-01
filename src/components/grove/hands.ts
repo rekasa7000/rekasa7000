@@ -116,6 +116,18 @@ export function createHands(
     cb.onReading({ gesture: best, spell, progress });
   };
 
+  /** stop the camera and the recognizer without reporting a state change */
+  const release = () => {
+    stopped = true;
+    cancelAnimationFrame(raf);
+    stream?.getTracks().forEach((t) => t.stop());
+    stream = null;
+    video.srcObject = null;
+    recognizer?.close();
+    recognizer = null;
+    ctx?.clearRect(0, 0, overlay.width, overlay.height);
+  };
+
   return {
     async start() {
       stopped = false;
@@ -157,6 +169,8 @@ export function createHands(
         recognizer = await make("GPU").catch(() => make("CPU"));
         connections = GestureRecognizer.HAND_CONNECTIONS;
       } catch {
+        // the camera is already open: turn it off before giving up, or its light stays on
+        release();
         cb.onState("error", "The hand reader could not load. Check your connection.");
         return;
       }
@@ -169,14 +183,7 @@ export function createHands(
       loop();
     },
     stop() {
-      stopped = true;
-      cancelAnimationFrame(raf);
-      stream?.getTracks().forEach((t) => t.stop());
-      stream = null;
-      video.srcObject = null;
-      recognizer?.close();
-      recognizer = null;
-      ctx?.clearRect(0, 0, overlay.width, overlay.height);
+      release();
       cb.onState("off");
     },
   };
