@@ -47,8 +47,7 @@ const WORK: Block[] = [
       },
       {
         title: "Software Engineer",
-        period: "June 2024 – August 2026",
-        detail: true,
+        period: "June 2024 – December 2025",
         publicTitle: "Software Engineer",
       },
       { title: "Software Engineering Intern", period: "October 2023 – June 2024" },
