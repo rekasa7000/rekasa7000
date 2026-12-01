@@ -522,6 +522,9 @@ export function HomeContent() {
                 {slug}
               </Link>
             ))}
+            <Link href="/grove" className="link-underline meta-label" style={{ color: "var(--text-secondary)" }}>
+              grove
+            </Link>
           </div>
         </div>
       </footer>

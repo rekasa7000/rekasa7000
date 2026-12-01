@@ -3433,6 +3433,31 @@ body {
   transform: translateY(-2px);
 }
 
+.planet-ways {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+
+.planet-ways .planet-land {
+  margin: 0;
+}
+
+/* the second way in, to the Spell Grove: teal instead of orange */
+.planet-land-alt {
+  background: var(--brand-teal);
+  border-color: var(--brand-teal);
+  color: var(--brand-cream);
+}
+
+.dark .planet-land-alt {
+  background: var(--brand-cream);
+  border-color: var(--brand-cream);
+  color: var(--brand-teal);
+}
+
 .carlos-door {
   display: inline-block;
   transition: transform 0.2s ease;
