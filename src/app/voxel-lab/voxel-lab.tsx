@@ -101,7 +101,11 @@ export function VoxelLab() {
     for (const j of await jobs()) {
       const canvas = await render(THREE, j);
       const data = canvas.toDataURL("image/webp", 0.9);
-      const res = await fetch("/api/voxel-still", { method: "POST", body: JSON.stringify({ name: j.name, data }) });
+      const res = await fetch("/api/voxel-still", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: j.name, data }),
+      });
       const info = (await res.json()) as { bytes?: number; error?: string };
       setLog((l) => [...l, `${j.name}: ${canvas.width}×${canvas.height} ${info.bytes ?? info.error}`]);
     }
