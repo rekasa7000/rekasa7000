@@ -1,0 +1,581 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-02T18:00:00Z",
+  "title": "Design System: Regee Casaña",
+  "extensions": {
+    "colorMeta": {
+      "deep-teal": {
+        "role": "neutral",
+        "displayName": "Deep Teal",
+        "canonical": "oklch(28.7% 0.049 190)",
+        "tonalRamp": [
+          "#010e0d",
+          "#0e2625",
+          "#23413f",
+          "#3f6663",
+          "#608986",
+          "#8aadaa",
+          "#b5d1cf",
+          "#ddf4f2"
+        ]
+      },
+      "cream": {
+        "role": "neutral",
+        "displayName": "Cream",
+        "canonical": "oklch(94.3% 0.021 82)",
+        "tonalRamp": [
+          "#0d0b07",
+          "#25211b",
+          "#3f3a32",
+          "#635d52",
+          "#867f74",
+          "#aaa49a",
+          "#cfcac1",
+          "#f2eee7"
+        ]
+      },
+      "seal-orange": {
+        "role": "primary",
+        "displayName": "Seal Orange (dark theme)",
+        "canonical": "oklch(70.2% 0.198 42)",
+        "tonalRamp": [
+          "#270000",
+          "#4c0000",
+          "#730700",
+          "#aa2600",
+          "#d64e00",
+          "#f38050",
+          "#ffaf88",
+          "#ffdabb"
+        ]
+      },
+      "seal-orange-light": {
+        "role": "primary",
+        "displayName": "Seal Orange (light theme)",
+        "canonical": "oklch(63.8% 0.195 40)",
+        "tonalRamp": [
+          "#270000",
+          "#4c0000",
+          "#730600",
+          "#aa2500",
+          "#d54d0e",
+          "#f37f56",
+          "#ffae8d",
+          "#ffd9be"
+        ]
+      },
+      "packet-paper": {
+        "role": "neutral",
+        "displayName": "Packet Paper",
+        "canonical": "oklch(95.5% 0.020 82)",
+        "tonalRamp": [
+          "#0d0b07",
+          "#25211b",
+          "#3f3a32",
+          "#635d52",
+          "#867f74",
+          "#aaa49a",
+          "#cfcac1",
+          "#f2eee7"
+        ]
+      },
+      "paper-raised": {
+        "role": "neutral",
+        "displayName": "Raised Paper",
+        "canonical": "oklch(97.4% 0.014 85)",
+        "tonalRamp": [
+          "#0d0b08",
+          "#24211d",
+          "#3d3a34",
+          "#615d55",
+          "#848077",
+          "#a8a49d",
+          "#cdcac4",
+          "#f1eee9"
+        ]
+      },
+      "teal-raised": {
+        "role": "neutral",
+        "displayName": "Raised Teal",
+        "canonical": "oklch(33.7% 0.055 189)",
+        "tonalRamp": [
+          "#000f0e",
+          "#0a2725",
+          "#1e413f",
+          "#3a6764",
+          "#5b8a87",
+          "#86aeaa",
+          "#b2d2cf",
+          "#dbf5f2"
+        ]
+      },
+      "ink-soft": {
+        "role": "neutral",
+        "displayName": "Soft Ink",
+        "canonical": "oklch(42.0% 0.044 189)",
+        "tonalRamp": [
+          "#020e0d",
+          "#112624",
+          "#26403e",
+          "#436562",
+          "#648885",
+          "#8daca9",
+          "#b7d1ce",
+          "#dff3f1"
+        ]
+      },
+      "sage-soft": {
+        "role": "neutral",
+        "displayName": "Soft Sage",
+        "canonical": "oklch(81.5% 0.023 150)",
+        "tonalRamp": [
+          "#080c09",
+          "#1d241e",
+          "#353d36",
+          "#566157",
+          "#78847a",
+          "#9da89f",
+          "#c4cdc6",
+          "#eaf1eb"
+        ]
+      },
+      "rule-light": {
+        "role": "neutral",
+        "displayName": "Hairline (light)",
+        "canonical": "oklch(85.9% 0.033 81)",
+        "tonalRamp": [
+          "#0f0a04",
+          "#272116",
+          "#41392c",
+          "#665c4b",
+          "#8a7f6c",
+          "#ada393",
+          "#d2c9bc",
+          "#f4eee3"
+        ]
+      },
+      "rule-dark": {
+        "role": "neutral",
+        "displayName": "Hairline (dark)",
+        "canonical": "oklch(38.2% 0.060 188)",
+        "tonalRamp": [
+          "#000f0e",
+          "#072725",
+          "#1b423f",
+          "#356864",
+          "#578b87",
+          "#83afaa",
+          "#afd3cf",
+          "#d9f5f2"
+        ]
+      },
+      "rule-strong-dark": {
+        "role": "neutral",
+        "displayName": "Strong Rule (dark)",
+        "canonical": "oklch(53.7% 0.064 187)",
+        "tonalRamp": [
+          "#000f0d",
+          "#042825",
+          "#17433f",
+          "#326863",
+          "#548c86",
+          "#81afaa",
+          "#aed4cf",
+          "#d8f6f2"
+        ]
+      },
+      "packet-shadow-dark": {
+        "role": "neutral",
+        "displayName": "Packet Shadow (dark)",
+        "canonical": "oklch(17.6% 0.031 187)",
+        "tonalRamp": [
+          "#050d0c",
+          "#172523",
+          "#2d3f3c",
+          "#4c6360",
+          "#6d8683",
+          "#94aaa7",
+          "#bdcfcc",
+          "#e4f2f0"
+        ]
+      },
+      "band-stamp": {
+        "role": "neutral",
+        "displayName": "Band Stamp",
+        "canonical": "oklch(89.7% 0.017 143)",
+        "tonalRamp": [
+          "#090c09",
+          "#1f231e",
+          "#373c36",
+          "#596058",
+          "#7b837a",
+          "#a0a79f",
+          "#c7ccc6",
+          "#ebf0eb"
+        ]
+      },
+      "signal-light": {
+        "role": "tertiary",
+        "displayName": "Signal Green (light)",
+        "canonical": "oklch(51.7% 0.103 161)",
+        "tonalRamp": [
+          "#001105",
+          "#002a18",
+          "#02462d",
+          "#1e6e4c",
+          "#44926e",
+          "#76b595",
+          "#a6d8bd",
+          "#d2fae4"
+        ]
+      },
+      "signal-dark": {
+        "role": "tertiary",
+        "displayName": "Signal Green (dark)",
+        "canonical": "oklch(84.9% 0.092 156)",
+        "tonalRamp": [
+          "#001004",
+          "#032916",
+          "#15452b",
+          "#306c4a",
+          "#52906b",
+          "#7fb392",
+          "#add6bb",
+          "#d7f8e2"
+        ]
+      },
+      "resume-paper": {
+        "role": "neutral",
+        "displayName": "Résumé Paper",
+        "canonical": "oklch(99.3% 0.008 92)",
+        "tonalRamp": [
+          "#0d0b08",
+          "#24211d",
+          "#3d3a34",
+          "#615d55",
+          "#848077",
+          "#a8a49d",
+          "#cdcac4",
+          "#f1eee9"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The name in the first viewport, and each inner page's title (case study, About me, About this site). Uppercase, balanced."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Section titles; the close grows to clamp(2.5rem, 6.2vw, 4.75rem)."
+      },
+      "figure": {
+        "displayName": "Figure",
+        "purpose": "The four printed figures under the first viewport. Static, never counted."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Project row titles and sub-section heads; packet bands run larger. Inner pages use Anton at similar sizes for principle words, the dream line and the long-version summary."
+      },
+      "lead": {
+        "displayName": "Lead",
+        "purpose": "The one plain sentence under the name, max 40ch."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Field values, ledger descriptions (62ch), skills (75ch)."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Every field name, packet foot and stamp line, the header tagline, back links and Carlos's name tag. Uppercase typewriter."
+      },
+      "figure-mono": {
+        "displayName": "Figure, typed",
+        "purpose": "Results values printed on a back."
+      }
+    },
+    "shadows": [
+      {
+        "name": "packet",
+        "value": "10px 10px 0 var(--packet-shadow)",
+        "purpose": "Every packet front (the home hero garden and the featured packet, each inner page's hero packet). --packet-shadow is #013230 light, #001513 dark."
+      },
+      {
+        "name": "play-packet",
+        "value": "6px 6px 0 var(--packet-shadow)",
+        "purpose": "Back-garden packets at rest."
+      },
+      {
+        "name": "dream-card",
+        "value": "6px 6px 0 var(--packet-shadow)",
+        "purpose": "The about page's dream card, a small front on packet paper tilted -0.75deg."
+      },
+      {
+        "name": "play-packet-hover",
+        "value": "9px 9px 0 var(--packet-shadow)",
+        "purpose": "Back-garden packets on hover and focus."
+      },
+      {
+        "name": "sleeve-front",
+        "value": "4px 4px 0 var(--packet-shadow)",
+        "purpose": "The small packet in each project row's sleeve."
+      },
+      {
+        "name": "door-lift",
+        "value": "3px 3px 0 var(--packet-shadow)",
+        "purpose": "Any door on hover, with translate(-2px, -2px)."
+      },
+      {
+        "name": "icon-button",
+        "value": "2px 2px 0 var(--packet-shadow)",
+        "purpose": "Header galaxy and theme buttons on hover, with an ink edge."
+      },
+      {
+        "name": "back",
+        "value": "none",
+        "purpose": "Every back: labels, ledgers, product screenshots (.shot-frame) and the résumé sheet. A 1.5px ink edge, no shadow."
+      }
+    ],
+    "motion": [
+      {
+        "name": "diorama-sway",
+        "value": "camera yaw sin(t * 0.13) * 0.14 rad, plus drag to turn",
+        "purpose": "The hero diorama's orbiting camera (vox.ts stage()). Live only at min-width 768px without save-data; under reduced motion one settled frame, no loop; stops off-screen."
+      },
+      {
+        "name": "garden",
+        "value": "Carlos walks the paths to a new flower; beds sprout in a wave on arrival (0.035s stagger), then only new flowers grow",
+        "purpose": "Home's one ambient motion, live on every screen. Under reduced motion every flower is grown and Carlos sits."
+      },
+      {
+        "name": "ease-pull",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Pull-a-packet (0.45s) and the play-packet lift (0.3s)."
+      },
+      {
+        "name": "door-lift",
+        "value": "0.18s ease",
+        "purpose": "Door hover lift and shadow."
+      },
+      {
+        "name": "row-wash",
+        "value": "0.2s ease",
+        "purpose": "Project row hover background."
+      },
+      {
+        "name": "arrow-nudge",
+        "value": "translateX(4px), 0.25s ease",
+        "purpose": "Row go-arrow on hover and focus."
+      },
+      {
+        "name": "nav-underline",
+        "value": "background-size 0% to 100% 1.5px, 0.3s cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "The header .nav-link's ink underline drawing in on hover."
+      },
+      {
+        "name": "more-chevron",
+        "value": "rotate, 0.25s cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "The long-version disclosure's ink chevron turning open."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "tablet",
+        "value": "1023px"
+      },
+      {
+        "name": "phone",
+        "value": "640px"
+      },
+      {
+        "name": "live-diorama",
+        "value": "768px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Door",
+      "kind": "button",
+      "refersTo": "door-primary",
+      "description": "The seal: the one orange in view, only ever on .door-primary. Home: Email me, Read the case study, Plant it, the close's email. Inner pages: Talk to me about it, the email door, Download PDF, Back home (404).",
+      "html": "<a class=\"ds-door-primary\" href=\"#\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect width=\"20\" height=\"16\" x=\"2\" y=\"4\" rx=\"2\"/><path d=\"m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7\"/></svg> Email me</a>",
+      "css": ".ds-door-primary { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; padding: 0.55rem 1.1rem; border: 1.5px solid var(--border-strong, #013230); border-radius: 999px; color: var(--text-primary, #013230); font-family: Archivo, 'Helvetica Neue', Arial, sans-serif; font-weight: 600; font-size: 0.975rem; text-decoration: none; transition: transform 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease; background: var(--accent, #e8540f); border-color: var(--accent, #e8540f); color: #013230; font-size: 1.1875rem; font-weight: 700; } .ds-door-primary:hover { transform: translate(-2px, -2px); box-shadow: 3px 3px 0 #013230; } .ds-door-primary:focus-visible { outline: 2px solid var(--text-primary, #013230); outline-offset: 3px; }"
+    },
+    {
+      "name": "Door",
+      "kind": "button",
+      "refersTo": "door",
+      "description": "Secondary doors (Résumé, LinkedIn, GitHub) in ink outline.",
+      "html": "<a class=\"ds-door\" href=\"#\">LinkedIn <svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M7 7h10v10\"/><path d=\"M7 17 17 7\"/></svg></a>",
+      "css": ".ds-door { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; padding: 0.55rem 1.1rem; border: 1.5px solid var(--border-strong, #013230); border-radius: 999px; color: var(--text-primary, #013230); font-family: Archivo, 'Helvetica Neue', Arial, sans-serif; font-weight: 600; font-size: 0.975rem; text-decoration: none; transition: transform 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease; background: transparent; } .ds-door:hover { transform: translate(-2px, -2px); box-shadow: 3px 3px 0 #013230; background: var(--bg-hover, rgba(1, 50, 48, 0.05)); } .ds-door:focus-visible { outline: 2px solid var(--text-primary, #013230); outline-offset: 3px; }"
+    },
+    {
+      "name": "Packet Front",
+      "kind": "card",
+      "refersTo": "packet",
+      "description": "PacketFront from src/components/packet.tsx: a voxel diorama (its still, with the live model over it on wide screens when given a scene) on tilted cream packet paper with a teal band, up to two Courier foot lines and a 10px hard shadow. Every hero on home, case studies, About me and the colophon. Fronts only.",
+      "html": "<figure class=\"ds-packet\"><figcaption class=\"ds-packet-band\">The greenhouse office</figcaption><div class=\"ds-packet-window\"></div><div class=\"ds-packet-foot\"><span>Plate II · Where the work gets done</span></div></figure>",
+      "css": ".ds-packet { margin: 0; width: 16rem; display: flex; flex-direction: column; background: #f7efe1; color: #013230; border: 1.5px solid #013230; transform: rotate(-2deg); box-shadow: 10px 10px 0 #013230; } .ds-packet-band { padding: 0.85rem 1rem 0.95rem; background: #013230; color: #f3ebdd; font-family: Anton, 'Arial Narrow', sans-serif; font-weight: 400; text-transform: uppercase; font-size: 1.75rem; line-height: 0.98; } .ds-packet-window { margin: 0.65rem; aspect-ratio: 1 / 1.08; border: 1.5px solid #013230; background: #0b4f4a; } .ds-packet-foot { display: flex; flex-direction: column; gap: 0.2rem; padding: 0 1rem 0.85rem; font-family: 'Courier Prime', 'Courier New', monospace; font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase; color: #2f5552; }"
+    },
+    {
+      "name": "Visitors' Garden",
+      "kind": "card",
+      "refersTo": "packet",
+      "description": "The home hero front (id=\"garden\"): four raised beds where every guestbook flower grows, live on every screen over its still. Hover or tap a flower for a .garden-tag naming who planted it; the foot prints the live count and a .packet-foot-link to the planting slip.",
+      "html": "<figure class=\"ds-garden\"><figcaption class=\"ds-garden-band\">The visitors' garden</figcaption><div class=\"ds-garden-window\"><span class=\"ds-garden-tag\">Ana</span></div><div class=\"ds-garden-foot\"><span>12 flowers planted by visitors</span><a class=\"ds-garden-link\" href=\"#\">Plant yours below</a></div></figure>",
+      "css": ".ds-garden { margin: 0; width: 16rem; display: flex; flex-direction: column; background: #f7efe1; color: #013230; border: 1.5px solid #013230; transform: rotate(-2deg); box-shadow: 10px 10px 0 #013230; } .ds-garden-band { padding: 0.85rem 1rem 0.95rem; background: #013230; color: #f3ebdd; font-family: Anton, 'Arial Narrow', sans-serif; text-transform: uppercase; font-size: 1.75rem; line-height: 0.98; } .ds-garden-window { position: relative; margin: 0.65rem; aspect-ratio: 1 / 1.08; border: 1.5px solid #013230; background: linear-gradient(#7fbfb6, #cfe3d6 60%, #f6e8cf); } .ds-garden-tag { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -100%); padding: 0.2rem 0.5rem 0.25rem; background: #013230; color: #f3ebdd; font-family: 'Courier Prime', 'Courier New', monospace; font-size: 0.75rem; letter-spacing: 0.04em; white-space: nowrap; } .ds-garden-foot { display: flex; flex-direction: column; gap: 0.2rem; padding: 0 1rem 0.85rem; font-family: 'Courier Prime', 'Courier New', monospace; font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase; color: #2f5552; } .ds-garden-link { color: inherit; text-decoration: underline; text-underline-offset: 0.2em; text-decoration-thickness: 1px; } .ds-garden-link:focus-visible { outline: 2px solid #013230; outline-offset: 3px; }"
+    },
+    {
+      "name": "Herbarium Label",
+      "kind": "card",
+      "refersTo": "label",
+      "description": "The back's format for facts: typed field names, values beside them, dashed dividers.",
+      "html": "<dl class=\"ds-label\"><div class=\"ds-field\"><dt>Role</dt><dd>Technical Lead, Software Engineering</dd></div><div class=\"ds-field\"><dt>At</dt><dd>Concentrix <span class=\"ds-quiet\">· Aug 2025 – Present</span></dd></div><div class=\"ds-field\"><dt>Team</dt><dd>Eight engineers</dd></div><div class=\"ds-field\"><dt>Based</dt><dd>Bataan, Philippines</dd></div></dl>",
+      "css": ".ds-label { margin: 0; max-width: 31rem; border: 1.5px solid var(--border-strong, #013230); background: var(--bg-secondary, #fbf6ec); color: var(--text-primary, #013230); } .ds-field { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 1rem; padding: 0.6rem 0.95rem; border-top: 1px dashed var(--border-color, #dccfb9); } .ds-field:first-child { border-top: 0; } .ds-field dt { font-family: 'Courier Prime', 'Courier New', monospace; font-size: 0.75rem; line-height: 1.6; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary, #2f5552); } .ds-field dd { margin: 0; font-family: Archivo, 'Helvetica Neue', Arial, sans-serif; font-size: 0.975rem; line-height: 1.5; } .ds-quiet { color: var(--text-secondary, #2f5552); }"
+    },
+    {
+      "name": "Packet Row (pull-a-packet)",
+      "kind": "custom",
+      "refersTo": "packet",
+      "description": "A project back with its front tucked in a sleeve; hover or focus pulls the packet up out of it.",
+      "html": "<a class=\"ds-row\" href=\"#\"><span class=\"ds-sleeve\" aria-hidden=\"true\"><span class=\"ds-sleeve-front\"></span></span><span class=\"ds-row-variety\"><span class=\"ds-row-title\">KloudTrack</span><span class=\"ds-row-tag\">A live weather network for disaster-response offices in the Philippines.</span></span><span class=\"ds-row-go\">Case study <svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/></svg></span></a>",
+      "css": ".ds-row { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) auto; gap: 1.5rem; align-items: center; padding: 1.35rem 0.5rem 1.35rem 0.25rem; border-top: 1.5px solid var(--border-strong, #013230); border-bottom: 1px solid var(--border-color, #dccfb9); color: var(--text-primary, #013230); text-decoration: none; transition: background-color 0.2s ease; } .ds-row:hover, .ds-row:focus-visible { background: var(--bg-hover, rgba(1, 50, 48, 0.05)); } .ds-row:focus-visible { outline: 2px solid var(--text-primary, #013230); outline-offset: 3px; } .ds-sleeve { position: relative; display: block; height: 5.25rem; } .ds-sleeve-front { position: absolute; left: 0.6rem; bottom: 0.4rem; width: 5.1rem; height: 6rem; border: 1.5px solid #013230; background: #0b4f4a; box-shadow: 4px 4px 0 #013230; transform: rotate(-2deg); transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1); } .ds-sleeve::after { content: ''; position: absolute; left: 0; right: 0.2rem; bottom: 0; height: 2.6rem; background: var(--bg-secondary, #fbf6ec); border: 1.5px solid var(--border-strong, #013230); } .ds-row:hover .ds-sleeve-front, .ds-row:focus-visible .ds-sleeve-front { transform: translateY(-1rem) rotate(3deg); } .ds-row-variety { display: flex; flex-direction: column; gap: 0.3rem; } .ds-row-title { font-family: Anton, 'Arial Narrow', sans-serif; font-weight: 400; text-transform: uppercase; font-size: 1.5rem; line-height: 1; } .ds-row-tag { font-family: Archivo, 'Helvetica Neue', Arial, sans-serif; font-size: 0.9375rem; line-height: 1.45; color: var(--text-secondary, #2f5552); } .ds-row-go { display: inline-flex; align-items: center; gap: 0.4rem; font-family: 'Courier Prime', 'Courier New', monospace; font-size: 0.8125rem; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; } .ds-row-go svg { transition: transform 0.25s ease; } .ds-row:hover .ds-row-go svg, .ds-row:focus-visible .ds-row-go svg { transform: translateX(4px); }"
+    },
+    {
+      "name": "Play Packet",
+      "kind": "card",
+      "refersTo": "packet",
+      "description": "Back-garden fronts: a screenshot window, a name and one line; straightens and lifts on hover and focus.",
+      "html": "<a class=\"ds-play\" href=\"#\"><span class=\"ds-play-window\"></span><span class=\"ds-play-name\">Spell Grove</span><span class=\"ds-play-line\">Seven characters, one very patient tree.</span></a>",
+      "css": ".ds-play { display: flex; flex-direction: column; gap: 0.3rem; width: 11rem; padding: 0.55rem 0.55rem 0.85rem; background: #f7efe1; color: #013230; border: 1.5px solid #013230; box-shadow: 6px 6px 0 #013230; text-decoration: none; transform: rotate(1.5deg); transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.3s ease; } .ds-play:hover, .ds-play:focus-visible { transform: rotate(0deg) translateY(-4px); box-shadow: 9px 9px 0 #013230; } .ds-play:focus-visible { outline: 2px solid var(--text-primary, #013230); outline-offset: 3px; } .ds-play-window { display: block; aspect-ratio: 4 / 3; margin-bottom: 0.3rem; border: 1.5px solid #013230; background: #012624; } .ds-play-name { font-family: Anton, 'Arial Narrow', sans-serif; font-weight: 400; text-transform: uppercase; font-size: 1.2rem; line-height: 1; } .ds-play-line { font-family: Archivo, 'Helvetica Neue', Arial, sans-serif; font-size: 0.8125rem; line-height: 1.4; color: #2f5552; }"
+    },
+    {
+      "name": "Planting Slip Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "A label field with a text input, shown in its invalid state: the edge thickens in ink and the message prints in ink beside an alert icon.",
+      "html": "<div class=\"ds-slip\"><label class=\"ds-slip-term\" for=\"ds-name\">Your name</label><div><input id=\"ds-name\" class=\"ds-input\" data-invalid=\"true\" placeholder=\"e.g. Ana\" aria-invalid=\"true\" aria-describedby=\"ds-name-error\"><p id=\"ds-name-error\" class=\"ds-error\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><line x1=\"12\" x2=\"12\" y1=\"8\" y2=\"12\"/><line x1=\"12\" x2=\"12.01\" y1=\"16\" y2=\"16\"/></svg>Write your name so I know who stopped by.</p></div></div>",
+      "css": ".ds-slip { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 1rem; align-items: start; max-width: 26rem; padding: 0.6rem 0.95rem; border: 1.5px solid var(--border-strong, #013230); background: var(--bg-secondary, #fbf6ec); color: var(--text-primary, #013230); } .ds-slip-term { font-family: 'Courier Prime', 'Courier New', monospace; font-size: 0.75rem; line-height: 1.6; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary, #2f5552); } .ds-input { width: 100%; min-height: 2.75rem; padding: 0.7rem 0.9rem; border: 1.5px solid var(--border-strong, #013230); border-radius: 2px; background: var(--bg-primary, #f3ebdd); color: var(--text-primary, #013230); font-family: Archivo, 'Helvetica Neue', Arial, sans-serif; font-size: 1rem; } .ds-input:focus-visible { outline: 2px solid var(--text-primary, #013230); outline-offset: 3px; } .ds-input[data-invalid] { border-width: 2px; border-color: var(--text-primary, #013230); } .ds-error { display: flex; align-items: flex-start; gap: 0.35rem; margin: 0.45rem 0 0; font-family: Archivo, 'Helvetica Neue', Arial, sans-serif; font-size: 0.8125rem; line-height: 1.45; font-weight: 600; color: var(--text-primary, #013230); } .ds-error svg { flex-shrink: 0; margin-top: 0.1rem; }"
+    },
+    {
+      "name": "Flower Pick",
+      "kind": "chip",
+      "refersTo": "pick",
+      "description": "Pill toggles on the planting slip; the selected one fills with ink.",
+      "html": "<div class=\"ds-picks\"><button type=\"button\" class=\"ds-pick\" aria-pressed=\"false\">Daisy</button><button type=\"button\" class=\"ds-pick\" aria-pressed=\"true\">Tulip</button><button type=\"button\" class=\"ds-pick\" aria-pressed=\"false\">Poppy</button></div>",
+      "css": ".ds-picks { display: flex; flex-wrap: wrap; gap: 0.4rem; } .ds-pick { min-height: 2.25rem; padding: 0.3rem 0.8rem; border: 1.5px solid var(--border-strong, #013230); border-radius: 999px; background: transparent; color: var(--text-primary, #013230); font-family: Archivo, 'Helvetica Neue', Arial, sans-serif; font-size: 0.875rem; font-weight: 600; cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease; } .ds-pick:hover { background: var(--bg-hover, rgba(1, 50, 48, 0.05)); } .ds-pick:focus-visible { outline: 2px solid var(--text-primary, #013230); outline-offset: 3px; } .ds-pick[aria-pressed='true'] { background: var(--text-primary, #013230); border-color: var(--text-primary, #013230); color: var(--bg-primary, #f3ebdd); }"
+    },
+    {
+      "name": "Ledger",
+      "kind": "custom",
+      "refersTo": "field",
+      "description": "The herbarium ledger: a strong top rule, hairline rows, a typed date column.",
+      "html": "<ol class=\"ds-ledger\"><li><span class=\"ds-when\">Aug 2025 – Present</span><span class=\"ds-what\"><span class=\"ds-role\">Technical Lead, Software Engineering</span><span class=\"ds-where\">Concentrix · Quezon City, Metro Manila</span></span></li><li><span class=\"ds-when\">2020 – 2024</span><span class=\"ds-what\"><span class=\"ds-role\">BS Computer Science, Cum Laude</span><span class=\"ds-where\">Bataan Peninsula State University</span></span></li></ol>",
+      "css": ".ds-ledger { margin: 0; padding: 0; list-style: none; border-top: 1.5px solid var(--border-strong, #013230); color: var(--text-primary, #013230); } .ds-ledger li { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: 1.5rem; align-items: baseline; padding: 1.05rem 0.25rem; border-bottom: 1px solid var(--border-color, #dccfb9); } .ds-when { font-family: 'Courier Prime', 'Courier New', monospace; font-size: 0.8125rem; color: var(--text-secondary, #2f5552); } .ds-what { display: flex; flex-direction: column; gap: 0.2rem; } .ds-role { font-family: Archivo, 'Helvetica Neue', Arial, sans-serif; font-weight: 600; line-height: 1.35; } .ds-where { font-family: Archivo, 'Helvetica Neue', Arial, sans-serif; font-size: 0.875rem; line-height: 1.45; color: var(--text-secondary, #2f5552); }"
+    },
+    {
+      "name": "Site Header",
+      "kind": "nav",
+      "refersTo": "site-header",
+      "description": "Sticky 68px header on a solid page ground with a 1.5px hairline; .nav-link items draw an ink underline on hover; a 3px ink scroll-progress bar at 0.5 opacity.",
+      "html": "<header class=\"ds-site-header\"><a class=\"ds-wordmark\" href=\"#\"><span class=\"ds-wordmark-name\">Regee Casaña</span><span class=\"ds-site-tagline\"><span class=\"ds-site-dot\" aria-hidden=\"true\"></span>Growing in the Philippines</span></a><nav class=\"ds-nav\" aria-label=\"Sections\"><a class=\"ds-nav-link\" href=\"#work\">Work</a><a class=\"ds-nav-link\" href=\"#experience\">Experience</a><a class=\"ds-nav-link\" href=\"#skills\">Skills</a><a class=\"ds-nav-link\" href=\"#contact\">Contact</a></nav><span class=\"ds-scroll-progress\" aria-hidden=\"true\"></span></header>",
+      "css": ".ds-site-header { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 1rem; height: 68px; padding: 0 1.5rem; background: var(--bg-primary, #f3ebdd); border-bottom: 1.5px solid var(--border-color, #dccfb9); color: var(--text-primary, #013230); } .ds-wordmark { display: flex; flex-direction: column; gap: 0.25rem; line-height: 1; text-decoration: none; color: inherit; } .ds-wordmark-name { font-family: Anton, 'Arial Narrow', sans-serif; font-size: 1.25rem; } .ds-site-tagline { display: inline-flex; align-items: center; gap: 0.4rem; font-family: 'Courier Prime', 'Courier New', monospace; font-size: 0.75rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-secondary, #2f5552); } .ds-site-dot { width: 0.4rem; height: 0.4rem; border-radius: 50%; background: var(--signal, #1f7a55); } .ds-nav { display: flex; gap: 1.75rem; } .ds-nav-link { font-family: Archivo, 'Helvetica Neue', Arial, sans-serif; font-size: 0.95rem; font-weight: 500; color: var(--text-secondary, #2f5552); text-decoration: none; padding-bottom: 2px; background-image: linear-gradient(var(--text-primary, #013230), var(--text-primary, #013230)); background-size: 0% 1.5px; background-repeat: no-repeat; background-position: 0 100%; transition: background-size 0.3s cubic-bezier(0.22, 1, 0.36, 1), color 0.2s ease; } .ds-nav-link:hover { background-size: 100% 1.5px; color: var(--text-primary, #013230); } .ds-nav-link:focus-visible { outline: 2px solid var(--text-primary, #013230); outline-offset: 3px; border-radius: 3px; } .ds-scroll-progress { position: absolute; left: 0; bottom: -2px; height: 3px; width: 40%; background: var(--text-primary, #013230); opacity: 0.5; }"
+    },
+    {
+      "name": "Screenshot Frame",
+      "kind": "card",
+      "refersTo": "shot-frame",
+      "description": "A case study's product screenshot: proof, so a back. Flat 1.5px ink edge on the raised ground, no shadow, no tilt, a Courier caption below.",
+      "html": "<figure class=\"ds-shot\"><div class=\"ds-shot-frame\"><div class=\"ds-shot-img\"></div></div><figcaption class=\"ds-shot-caption\">KloudTrack, as built</figcaption></figure>",
+      "css": ".ds-shot { margin: 0; max-width: 32rem; } .ds-shot-frame { border: 1.5px solid var(--border-strong, #013230); background: var(--bg-secondary, #fbf6ec); overflow: hidden; } .ds-shot-img { aspect-ratio: 16 / 10; background: repeating-linear-gradient(0deg, var(--bg-secondary, #fbf6ec) 0 22px, var(--border-color, #dccfb9) 22px 23px); } .ds-shot-caption { margin-top: 0.85rem; font-family: 'Courier Prime', 'Courier New', monospace; font-size: 0.8125rem; color: var(--text-secondary, #2f5552); }"
+    },
+    {
+      "name": "Dream Card",
+      "kind": "card",
+      "refersTo": "dream-card",
+      "description": "About me's one-line dream: a small front on packet paper, tilted -0.75deg with a 6px hard shadow, carrying the door to the farm. Untilts at 1023px and below.",
+      "html": "<figure class=\"ds-dream\"><blockquote class=\"ds-dream-line\">One day I'll trade my keyboard for a watering can.</blockquote><figcaption class=\"ds-dream-note\">A small farm, a rocking chair, a cat, a dog, and a horizon that asks nothing of me.</figcaption><a class=\"ds-dream-door\" href=\"#\">Play Carlos's space farm</a></figure>",
+      "css": ".ds-dream { display: flex; flex-direction: column; align-items: flex-start; gap: 1rem; margin: 0; max-width: 30rem; padding: clamp(1.5rem, 3vw, 2.25rem); background: #f7efe1; color: #013230; border: 1.5px solid #013230; box-shadow: 6px 6px 0 var(--packet-shadow, #013230); transform: rotate(-0.75deg); } .ds-dream-line { margin: 0; font-family: Anton, 'Arial Narrow', sans-serif; font-size: clamp(1.75rem, 3.4vw, 2.6rem); line-height: 1; text-transform: uppercase; } .ds-dream-note { font-family: Archivo, 'Helvetica Neue', Arial, sans-serif; font-size: 1rem; line-height: 1.55; color: #2f5552; } .ds-dream-door { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0.55rem 1.1rem; border: 1.5px solid #013230; border-radius: 999px; color: #013230; font-family: Archivo, 'Helvetica Neue', Arial, sans-serif; font-weight: 600; text-decoration: none; transition: transform 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease; } .ds-dream-door:hover { transform: translate(-2px, -2px); box-shadow: 3px 3px 0 #013230; background: rgba(1, 50, 48, 0.06); } .ds-dream-door:focus-visible { outline: 2px solid #013230; outline-offset: 3px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Seed Packet, Front and Back",
+    "overview": "Every region of the page is either a **front** or a **back**. Fronts are voxel dioramas, built in code, printed on tilted cream packet paper, ringed in teal ink and dropped onto the page with a hard offset shadow: they carry the personality (the visitors' garden, Carlos, the case-study scenes, the playground). Backs are herbarium labels and ledgers: typewritten field names, hairline rules, the same fields in the same order every time. They carry the career. A visitor who reads only the backs gets the whole record; one who looks only at the fronts gets the whole personality.\n\nThe ground is deep teal in dark theme and cream paper in light, with a faint vertical ruling (2px every 16px) and a site-wide paper grain. Orange is the packet's seal: one per view, on the primary door. The page is finite: a first viewport, printed figures, one featured packet in full, the other projects as backs, the ledger, skills, the back garden, the guestbook, and a close with the four doors. Inner pages keep the same order in miniature: a hero of copy, a label of facts and one tilted packet front; then backs (ledgers, labels, figures, framed screenshots); then a close with doors and the shared footer.",
+    "keyCharacteristics": [
+      "Printed object, not screen chrome: flat ink fields, square corners on paper, hard offset shadows.",
+      "Packet paper stays cream with teal ink in both themes.",
+      "Orange once per view, on the primary door only.",
+      "Fixed back fields: Role, At, Team, Based, Results, Built with, More projects.",
+      "Numbers are static type from the career record.",
+      "One ambient motion per page: the hero diorama (on home, the visitors' garden).",
+      "Three families, three jobs: Anton, Archivo, Courier Prime."
+    ],
+    "rules": [
+      {
+        "name": "The Seal Rule",
+        "body": "Orange marks one thing per view: the primary door. Count orange elements at any scroll position; more than one, and one becomes teal or cream.",
+        "section": "colors"
+      },
+      {
+        "name": "The Ink Rule",
+        "body": "Focus rings (`:focus-visible`), the scroll-progress bar (`--text-primary` at 0.5 opacity), header link underlines, icon-button hovers, Carlos's name tag, the garden's name tags and form errors are drawn in ink, deliberately, so they never spend the seal. A form error is never orange.",
+        "section": "colors"
+      },
+      {
+        "name": "The Printed Packet Rule",
+        "body": "Packet paper is cream with teal ink in both themes, like a printed object that does not change with room lighting. Only its shadow deepens in dark.",
+        "section": "colors"
+      },
+      {
+        "name": "The Three Jobs Rule",
+        "body": "Anton prints fronts and headings, Archivo carries reading, Courier Prime types labels and figures. No fourth family, no script as decoration.",
+        "section": "typography"
+      },
+      {
+        "name": "The Typed Field Rule",
+        "body": "A field name on a back is always Courier Prime, uppercase, 0.06em, in soft ink. That is what makes rows comparable at a glance.",
+        "section": "typography"
+      },
+      {
+        "name": "The Space-Not-Boxes Rule",
+        "body": "On a back, facts are grouped by spacing and divided by one hairline. A bordered container is for an object you act on as a unit (a packet, a label, a planting slip), never nested.",
+        "section": "layout"
+      },
+      {
+        "name": "The Hard Shadow Rule",
+        "body": "Every shadow is a hard offset in packet-shadow teal, zero blur. A shadow belongs to a front or to a door being pressed, never to a back.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Still-First Rule",
+        "body": "Every diorama ships a still rendered from the same model, and the still is always in the window. The live model only loads over it (`.voxel-live`, `aria-hidden`), so nothing jumps, and a phone, a save-data visitor or a failed load still gets the whole picture.",
+        "section": "motion"
+      }
+    ],
+    "dos": [
+      "**Do** spend orange once per view, on the primary door; keep focus rings, progress and errors in ink.",
+      "**Do** print every fact on a back in the fixed fields (Role, At, Team, Based, Results, Built with, More projects); leave a missing field missing.",
+      "**Do** keep packet paper `#f7efe1` with `#013230` ink in both themes, with a hard 10px / 6px / 4px offset shadow.",
+      "**Do** set figures as static type from the career record, each with what it measures and where.",
+      "**Do** give a project row its sleeve and pull-a-packet on hover and focus, and a full-width plate at ≤640px.",
+      "**Do** keep one ambient motion per page (the garden on home, the hero diorama inside) and stop it under `prefers-reduced-motion`.",
+      "**Do** make every illustration a voxel diorama from `vox.ts`, ship its still from `/voxel-lab`, and keep the still in the window under any live model.",
+      "**Do** keep tilt between −2° and 2°, and only on fronts.",
+      "**Do** build new pages from `packet.tsx` (PacketFront, Field, SectionHead, SiteFoot) inside `.hp` / `.hp-wrap`, and take dioramas, stills and contact facts from `fronts.ts`.",
+      "**Do** use `.hp-hero-solo` when a page has no diorama yet, rather than a placeholder front.",
+      "**Do** frame real screenshots flat in `.shot-frame`; they are proof, a back."
+    ],
+    "donts": [
+      "**Don't** add a hue; the palette is retained exactly.",
+      "**Don't** put a second orange in view: no orange focus rings, borders, underlines, badges or errors.",
+      "**Don't** animate numbers, or let a second diorama, petals or tickers move beside the hero's one motion; on home the featured packet stays a still.",
+      "**Don't** bring back painted or generated plates; an illustration is built in code.",
+      "**Don't** tilt, shadow or decorate a back, or nest a box inside a box. Screenshots and the résumé are backs.",
+      "**Don't** give a header link, form error or name tag an orange state.",
+      "**Don't** use glass, blur halos or gradients behind text.",
+      "**Don't** add a fourth type family or decorative script.",
+      "**Don't** put a fact only inside a picture."
+    ]
+  }
+}
