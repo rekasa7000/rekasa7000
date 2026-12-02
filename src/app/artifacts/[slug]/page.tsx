@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
+import { ArrowLeft } from "lucide-react";
 import { Piano } from "@/components/artifacts/piano";
 import { Matrix } from "@/components/artifacts/matrix";
 import { Snake } from "@/components/artifacts/snake";
@@ -30,8 +31,8 @@ export default async function ArtifactPage({ params }: { params: Promise<{ slug:
       >
         <Link href="/" className="flex items-center gap-3 group">
           <Image src="/logo.svg" alt="Regee Casaña logo" width={28} height={28} className="brand-logo" unoptimized />
-          <span className="link-underline meta-label" style={{ color: "var(--text-secondary)" }}>
-            ← Back home
+          <span className="nav-link meta-label inline-flex items-center gap-1.5" style={{ color: "var(--text-secondary)" }}>
+            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" /> Back home
           </span>
         </Link>
         <span className="meta-label">Playground / {slug}</span>

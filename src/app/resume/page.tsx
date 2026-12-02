@@ -37,11 +37,11 @@ export default function ResumePage() {
   return (
     <div className="resume-page">
       <div className="resume-bar">
-        <Link href="/" className="btn-ghost">
-          <ArrowLeft className="w-4 h-4" /> Back to the garden
+        <Link href="/" className="door">
+          <ArrowLeft className="w-4 h-4" aria-hidden="true" /> Back home
         </Link>
-        <a href={PDF} download className="btn-ink">
-          <Download className="w-4 h-4" /> Download PDF
+        <a href={PDF} download className="door door-primary">
+          <Download className="w-4 h-4" aria-hidden="true" /> Download PDF
         </a>
       </div>
 

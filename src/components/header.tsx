@@ -11,9 +11,9 @@ interface HeaderProps {
 }
 
 const SECTION_LINKS = [
+  { href: "#work", label: "Work" },
   { href: "#experience", label: "Experience" },
   { href: "#skills", label: "Skills" },
-  { href: "#works", label: "Works" },
   { href: "#contact", label: "Contact" },
 ];
 
@@ -23,10 +23,10 @@ export function Header({ activePage }: HeaderProps) {
 
   return (
     <header
-      className="sticky top-0 z-50 w-full border-b backdrop-blur-md"
+      className="site-header sticky top-0 z-50 w-full border-b"
       style={{
         borderColor: "var(--border-color)",
-        backgroundColor: "color-mix(in srgb, var(--bg-primary) 88%, transparent)",
+        backgroundColor: "var(--bg-primary)",
         borderBottomWidth: "1.5px",
       }}
     >
@@ -44,10 +44,8 @@ export function Header({ activePage }: HeaderProps) {
           />
           <span className="hidden sm:flex flex-col leading-none gap-1">
             <span className="font-display text-xl">Regee Casaña</span>
-            <span className="meta-label" style={{ fontSize: "0.5625rem" }}>
-              <span className="blink signal-text" aria-hidden="true">
-                ●
-              </span>{" "}
+            <span className="meta-label site-tagline" style={{ fontSize: "0.75rem", letterSpacing: "0.12em" }}>
+              <span className="site-dot" aria-hidden="true" />
               Growing in the Philippines
             </span>
           </span>
@@ -60,7 +58,7 @@ export function Header({ activePage }: HeaderProps) {
               <a
                 key={link.href}
                 href={link.href}
-                className="link-underline nav-accent"
+                className="nav-link nav-accent"
                 style={{ color: "var(--text-secondary)" }}
               >
                 {link.label}
@@ -74,7 +72,7 @@ export function Header({ activePage }: HeaderProps) {
           <nav className="flex items-center gap-5 nav-accent" aria-label="Pages">
             <Link
               href="/about-me"
-              className="link-underline"
+              className="nav-link"
               style={{
                 color: activePage === "about-me" ? "var(--text-primary)" : "var(--text-secondary)",
                 fontWeight: activePage === "about-me" ? 700 : 400,
@@ -84,7 +82,7 @@ export function Header({ activePage }: HeaderProps) {
             </Link>
             <Link
               href="/about-portfolio"
-              className="link-underline hidden md:block"
+              className="nav-link hidden md:block"
               style={{
                 color: activePage === "about-portfolio" ? "var(--text-primary)" : "var(--text-secondary)",
                 fontWeight: activePage === "about-portfolio" ? 700 : 400,

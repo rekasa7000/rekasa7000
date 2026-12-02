@@ -1,14 +1,20 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ArrowUpRight } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Mail } from "lucide-react";
 import { Header } from "@/components/header";
-import { FadeInSection } from "@/components/motion-wrappers";
-import { BlockHeading } from "@/components/showcase/about-me-visuals";
-import { OneixShot } from "@/components/showcase/product-shot";
-import { Languages3D } from "@/components/three/garden-3d";
-import { CarbonArt, MusicArt, RainArt, WaterArt } from "@/components/showcase/scene-art";
+import { Field, PacketFront, SectionHead, SiteFoot } from "@/components/packet";
+import { WORK_ENTRIES } from "@/lib/career-data";
 import { CASE_STUDIES, visibleFacts, visibleResults } from "@/lib/case-studies";
+import { EMAIL, FRONTS } from "@/lib/fronts";
+
+/*
+ * A case study as a seed packet: the painted plate is the front, the real product screenshot
+ * is the proof, and need, flow, results and role are printed backs in fixed fields.
+ */
 
 export function generateStaticParams() {
   return CASE_STUDIES.map((c) => ({ slug: c.slug }));
@@ -20,142 +26,170 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   return study ? { title: `${study.title} — case study · Regee Casaña`, description: study.tagline } : {};
 }
 
+/** a screenshot only ships if the file is really there */
+const hasImage = (src?: string) => !!src && existsSync(path.join(process.cwd(), "public", src));
+
 export default async function CaseStudyPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const study = CASE_STUDIES.find((c) => c.slug === slug);
-  if (!study) notFound();
-
-  const rule = { borderColor: "var(--border-color)" };
-  const Scene = { rain: RainArt, languages: Languages3D, carbon: CarbonArt, water: WaterArt, music: MusicArt }[study.scene];
+  const index = CASE_STUDIES.findIndex((c) => c.slug === slug);
+  if (index < 0) notFound();
+  const study = CASE_STUDIES[index];
+  const next = CASE_STUDIES[(index + 1) % CASE_STUDIES.length];
+  const job = WORK_ENTRIES.find((e) => e.id === study.job);
+  const front = FRONTS[study.slug];
+  const shots = [
+    { src: study.coverImage, caption: `${study.title}, as built` },
+    ...(study.slug === "kloudtrack"
+      ? [{ src: "/images/works/kloudtrack-public.png", caption: "The public dashboard: live readings for any barangay, in English and Filipino" }]
+      : []),
+  ].filter((s) => hasImage(s.src));
+  const results = visibleResults(study);
 
   return (
-    <div
-      className="min-h-screen relative"
-      style={{ backgroundColor: "var(--bg-primary)", color: "var(--text-primary)" }}
-    >
+    <div className="hp">
       <Header activePage="other" />
 
-      <main className="max-w-5xl mx-auto px-6 relative z-10">
-        <section className="pt-12 pb-16 md:pt-16 md:pb-20">
-          <Link
-            href="/#works"
-            className="meta-label inline-flex items-center gap-2 mb-10 link-underline"
-            style={{ color: "var(--text-secondary)" }}
-          >
-            <ArrowLeft className="w-3.5 h-3.5" /> All works
-          </Link>
-          <div className="grid md:grid-cols-12 gap-10 items-center">
-            <div className="md:col-span-6">
-              <span className="session-tag mb-6">Case study</span>
-              <h1 className="font-display text-5xl md:text-7xl mt-6 mb-6">{study.title}</h1>
-              <p className="text-lg md:text-xl mb-8" style={{ color: "var(--text-secondary)" }}>
-                {study.tagline}
-              </p>
-              <dl className="grid grid-cols-2 gap-x-6 gap-y-4">
-                {visibleFacts(study).map((f) => (
-                  <div key={f.label}>
-                    <dt className="meta-label mb-1">{f.label}</dt>
-                    <dd className="font-medium text-[15px]">{f.value}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-            <div className="md:col-span-6 h-[320px] md:h-[440px]">
-              {study.slug === "oneix" ? <OneixShot /> : <Scene />}
-            </div>
+      <main id="main">
+        <section className={`hp-wrap hp-hero${front ? "" : " hp-hero-solo"}`} aria-labelledby="study-title">
+          <div className="hp-hero-copy">
+            <Link href="/#work" className="back-link">
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" /> All work
+            </Link>
+            <h1 id="study-title" className="hp-name">
+              {study.title}
+            </h1>
+            <p className="hp-lead">{study.tagline}</p>
+            <dl className="label hp-now" aria-label="Facts">
+              {visibleFacts(study).map((f) => (
+                <Field key={f.label} term={f.label}>
+                  {f.value}
+                </Field>
+              ))}
+            </dl>
           </div>
+          {front ? (
+            <PacketFront
+              className="hp-hero-packet"
+              scene={front.scene}
+              src={front.src}
+              alt={front.alt}
+              band={study.title}
+              footer={job ? [job.name, job.title] : undefined}
+              tilt={-2}
+              priority
+              sizes="(min-width: 1024px) 420px, 90vw"
+            />
+          ) : null}
         </section>
 
-        <section className="py-16 md:py-20 border-t" style={rule}>
-          <BlockHeading tag="01" title="The need" />
-          <div className="grid md:grid-cols-2 gap-6">
+        {results.length > 0 && (
+          <section className="hp-wrap" aria-label="Results">
+            <dl className="figures" data-cols={results.length === 6 ? 3 : undefined}>
+              {results.map((r) => (
+                <div key={r.label} className="figure">
+                  <dt className="figure-label">{r.label}</dt>
+                  <dd className="figure-value">{r.value}</dd>
+                  <dd className="figure-note">{r.note}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        )}
+
+        {shots.length > 0 && (
+          <section className="hp-wrap hp-section" aria-labelledby="product">
+            <SectionHead id="product" title="The product" />
+            <div className="shots">
+              {shots.map((s) => (
+                <figure key={s.src} className="shot">
+                  <div className="shot-frame">
+                    <Image
+                      src={s.src!}
+                      alt={`Screenshot: ${s.caption}`}
+                      width={1600}
+                      height={1000}
+                      sizes="(min-width: 1024px) 1100px, 100vw"
+                      className="shot-img"
+                    />
+                  </div>
+                  <figcaption className="shot-caption">{s.caption}</figcaption>
+                </figure>
+              ))}
+            </div>
+          </section>
+        )}
+
+        <section className="hp-wrap hp-section" aria-labelledby="need">
+          <SectionHead id="need" title="The need" />
+          <div className="need">
             {study.need.map((n) => (
-              <FadeInSection key={n}>
-                <p className="font-display text-xl md:text-2xl" style={{ lineHeight: 1.25 }}>
-                  {n}
-                </p>
-              </FadeInSection>
+              <p key={n}>{n}</p>
             ))}
           </div>
         </section>
 
-        <section className="py-16 md:py-20 border-t" style={rule}>
-          <BlockHeading tag="02" title="How a reading travels" note="Station to screen" />
-          <ol className="flow">
-            {study.flow.map((s, i) => (
-              <FadeInSection key={s.step} delay={i * 0.08}>
-                <li className="flow-step">
-                  <span className="flow-num">{s.step}</span>
-                  <h3 className="font-display text-xl mb-2">{s.title}</h3>
-                  <p className="text-sm leading-snug" style={{ color: "var(--text-secondary)" }}>
-                    {s.detail}
-                  </p>
-                </li>
-              </FadeInSection>
+        <section className="hp-wrap hp-section" aria-labelledby="flow">
+          <SectionHead id="flow" title="How it works" />
+          <ol className="ledger">
+            {study.flow.map((s) => (
+              <li key={s.step} className="ledger-row">
+                <span className="ledger-when">Step {s.step}</span>
+                <span className="ledger-what">
+                  <span className="ledger-role">{s.title}</span>
+                </span>
+                <span className="ledger-desc">{s.detail}</span>
+              </li>
             ))}
           </ol>
         </section>
 
-        <section className="py-16 md:py-20 border-t" style={rule}>
-          <BlockHeading tag="03" title="What it achieved" note="Results" />
-          <div className={`grid grid-cols-2 md:grid-cols-3 stat-grid`}>
-            {visibleResults(study).map((r) => (
-              <div key={r.label} className="stat-cell p-5 md:p-8">
-                <div className="font-display text-3xl sm:text-4xl md:text-5xl mb-3" style={{ color: "var(--accent)" }}>
-                  {r.value}
-                </div>
-                <div className="font-medium text-sm md:text-base leading-snug">{r.label}</div>
-                <div className="meta-label mt-1.5" style={{ letterSpacing: "0.06em" }}>
-                  {r.note}
-                </div>
-              </div>
+        <section className="hp-wrap hp-section" aria-labelledby="part">
+          <SectionHead id="part" title="My part" />
+          <ul className="ledger">
+            {study.role.map((r) => (
+              <li key={r.title} className="ledger-row ledger-two">
+                <span className="ledger-what">
+                  <span className="ledger-role">{r.title}</span>
+                </span>
+                <span className="ledger-desc">{r.text}</span>
+              </li>
             ))}
-          </div>
+          </ul>
         </section>
 
-        <section className="py-16 md:py-20 border-t" style={rule}>
-          <BlockHeading tag="04" title="My part" note="Role" />
-          <div className="grid md:grid-cols-3 gap-6">
-            {study.role.map((r, i) => (
-              <FadeInSection key={r.title} delay={i * 0.1}>
-                <div className="stage-card p-6 h-full">
-                  <h3 className="font-display text-xl mb-3">{r.title}</h3>
-                  <p className="text-[15px] leading-snug" style={{ color: "var(--text-secondary)" }}>
-                    {r.text}
-                  </p>
-                </div>
-              </FadeInSection>
-            ))}
-          </div>
-        </section>
-
-        <section className="py-16 md:py-20 border-t" style={rule}>
-          <BlockHeading tag="05" title="Built with" note="Stack" />
-          <div className="flex flex-wrap gap-2 mb-12">
-            {study.stack.map((t) => (
-              <span key={t} className="chip" style={{ cursor: "default" }}>
-                {t}
-              </span>
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-4">
+        <section className="hp-wrap hp-section" aria-labelledby="built">
+          <SectionHead id="built" title="Built with" />
+          <dl className="label">
+            <Field term="Stack">{study.stack.join(", ")}</Field>
             {study.github && (
-              <a href={study.github} target="_blank" rel="noopener noreferrer" className="btn-ink">
-                View on GitHub <ArrowUpRight className="w-4 h-4" />
+              <Field term="Code">
+                <a href={study.github} target="_blank" rel="noopener noreferrer" className="ink-link">
+                  View on GitHub
+                </a>
+              </Field>
+            )}
+          </dl>
+        </section>
+
+        <section className="hp-wrap hp-section hp-close" aria-labelledby="talk">
+          <SectionHead id="talk" title="Want one like it?" deck="Tell me what you're building. I'll tell you honestly how I'd approach it." />
+          <div className="doors">
+            <a href={`mailto:${EMAIL}?subject=${encodeURIComponent(`About ${study.title}`)}`} className="door door-primary">
+              <Mail className="w-4 h-4" aria-hidden="true" /> Talk to me about it
+            </a>
+            <Link href={`/works/${next.slug}`} className="door">
+              Next: {next.title} <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </Link>
+            {study.github && (
+              <a href={study.github} target="_blank" rel="noopener noreferrer" className="door">
+                GitHub <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
               </a>
             )}
-            <Link href="/#contact" className="btn-ghost">
-              Talk to me about it
-            </Link>
           </div>
         </section>
       </main>
 
-      <footer className="border-t mt-12" style={rule}>
-        <div className="max-w-5xl mx-auto px-6 py-10">
-          <div className="meta-label">© {new Date().getFullYear()} Regee Casaña · Grown with care</div>
-        </div>
-      </footer>
+      <SiteFoot />
     </div>
   );
 }

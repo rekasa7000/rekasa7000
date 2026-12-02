@@ -1,24 +1,15 @@
 import Image from "next/image";
 
-/** Carlos, the site mascot. Draft artwork generated from a description of the real cat. */
+/**
+ * Carlos, the site mascot: a white cat with a grey cap and black sunglasses, built in voxels
+ * (src/components/voxel/vox.ts) and rendered to these portraits at /voxel-lab.
+ */
 const POSES = {
-  sitting: {
-    w: 531,
-    h: 720,
-    alt: "Carlos the cat sitting in black sunglasses",
-  },
-  gardener: { w: 605, h: 720, alt: "Carlos the cat watering an orange flower" },
-  oops: {
-    w: 619,
-    h: 720,
-    alt: "Carlos the cat beside a flower pot he knocked over",
-  },
-  astronaut: {
-    w: 602,
-    h: 720,
-    alt: "Carlos the cat floating in a space suit, holding a flower",
-  },
-  desk: { w: 687, h: 720, alt: "Carlos the cat typing on a laptop" },
+  sitting: { w: 476, h: 770, alt: "Carlos the cat, in voxels, sitting in black sunglasses" },
+  gardener: { w: 614, h: 828, alt: "Carlos the cat, in voxels, in a straw hat watering an orange flower" },
+  oops: { w: 600, h: 823, alt: "Carlos the cat, in voxels, beside a flower pot he knocked over" },
+  astronaut: { w: 496, h: 826, alt: "Carlos the cat, in voxels, in a space helmet holding a flower" },
+  desk: { w: 684, h: 865, alt: "Carlos the cat, in voxels, at a desk with a laptop" },
 } as const;
 
 export type CarlosPose = keyof typeof POSES;
@@ -37,7 +28,7 @@ export function Carlos({
   const p = POSES[pose];
   return (
     <Image
-      src={`/images/carlos/${pose}.webp`}
+      src={`/images/voxel/carlos-${pose}.webp`}
       alt={p.alt}
       width={p.w}
       height={p.h}

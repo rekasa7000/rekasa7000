@@ -1,23 +1,28 @@
 import Link from "next/link";
+import { FileText } from "lucide-react";
 import { Carlos } from "@/components/carlos";
 
-/** 404: Carlos knocked the pot over. */
+/** 404: Carlos knocked the pot over. A front (Carlos) over a plain back (where to go instead). */
 export default function NotFound() {
   return (
-    <main
-      className="min-h-screen grid place-items-center px-6 relative z-10"
-      style={{ backgroundColor: "var(--bg-primary)", color: "var(--text-primary)" }}
-    >
-      <div className="text-center max-w-md">
-        <Carlos pose="oops" size={210} className="mx-auto mb-8" />
-        <p className="session-tag mb-6">Page not found</p>
-        <h1 className="font-display text-4xl md:text-5xl mt-6 mb-5">Carlos knocked it over.</h1>
-        <p className="text-base mb-9" style={{ color: "var(--text-secondary)" }}>
+    <main id="main" className="hp lost">
+      <div className="lost-inner">
+        <Carlos pose="oops" size={200} className="lost-carlos" />
+        <h1 className="hp-title">Carlos knocked it over.</h1>
+        <p className="hp-lead lost-lead">
           This page was never planted, or it was on a shelf Carlos could reach. He says it wasn&apos;t him.
         </p>
-        <Link href="/" className="btn-ink">
-          Back to the garden
-        </Link>
+        <div className="doors lost-doors">
+          <Link href="/" className="door door-primary">
+            Back home
+          </Link>
+          <Link href="/#work" className="door">
+            Selected work
+          </Link>
+          <Link href="/resume" className="door">
+            <FileText className="w-4 h-4" aria-hidden="true" /> Résumé
+          </Link>
+        </div>
       </div>
     </main>
   );

@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Flower, GardenSvg, Orb, Stars } from "./garden";
+import { useRef, useState } from "react";
+import { CircleAlert } from "lucide-react";
+import { guestStore, useGuestFlowers } from "@/lib/guest-store";
 import { GUEST_COLORS, GUEST_KINDS, NAME_MAX, NAME_PATTERN, type GuestFlower, type GuestKind } from "@/lib/guestbook";
 
 const LABEL: Record<GuestKind, string> = {
@@ -13,50 +14,54 @@ const LABEL: Record<GuestKind, string> = {
 };
 const COLOR_NAME = ["Pink", "Orange", "Cream", "Lilac", "Peach"];
 
-// stable pseudo-random number from a flower's id
-const hash = (s: string, salt: number) => {
-  let h = salt;
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 9973;
-  return h / 9973;
-};
-
-const groundY = (x: number) => 300 - 70 * Math.sqrt(Math.max(0, 1 - ((x - 500) / 720) ** 2));
-
-type Status = "idle" | "sending" | "done" | "cooldown" | "bad_name" | "error";
+type Status = "idle" | "sending" | "done" | "cooldown" | "invalid" | "error";
 const MESSAGE: Record<Status, string> = {
   idle: "",
   sending: "Planting…",
-  done: "Planted. Thank you for stopping by.",
+  done: "Planted, and already growing in the garden at the top of the page. Thank you for stopping by.",
   cooldown: "You planted one a moment ago. Come back in a few minutes for another.",
-  bad_name: `Names can use letters, numbers, spaces, dots, apostrophes and hyphens, up to ${NAME_MAX} characters.`,
+  invalid: "Add your name and pick a flower, then plant it.",
   error: "Couldn't plant that just now. Please try again.",
 };
 
-/** Visitors plant a flower in a shared field. Flowers are stored by /api/guestbook. */
+const NAME_ERROR = {
+  missing: "Write your name so I know who stopped by.",
+  bad: `Use letters, numbers, spaces, dots, apostrophes or hyphens, up to ${NAME_MAX} characters.`,
+};
+const FLOWER_ERROR = "Pick a flower to plant.";
+
+type Errors = { name?: string; kind?: string };
+
+/**
+ * Visitors plant a flower, stored by /api/guestbook. The front is the voxel garden at the top
+ * of the home page (VisitorGarden); here are the backs: who stopped by, and the planting slip.
+ */
 export function Guestbook() {
-  const [flowers, setFlowers] = useState<GuestFlower[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  const { flowers, loaded } = useGuestFlowers();
   const [name, setName] = useState("");
-  const [kind, setKind] = useState<GuestKind>("daisy");
+  // no flower is picked until the visitor picks one
+  const [kind, setKind] = useState<GuestKind | null>(null);
   const [color, setColor] = useState<string>(GUEST_COLORS[0]);
   const [status, setStatus] = useState<Status>("idle");
-
-  useEffect(() => {
-    let alive = true;
-    fetch("/api/guestbook")
-      .then((r) => (r.ok ? r.json() : { flowers: [] }))
-      .then((d: { flowers?: GuestFlower[] }) => alive && setFlowers(Array.isArray(d.flowers) ? d.flowers : []))
-      .catch(() => {})
-      .finally(() => alive && setLoaded(true));
-    return () => {
-      alive = false;
-    };
-  }, []);
+  const [errors, setErrors] = useState<Errors>({});
+  const nameRef = useRef<HTMLInputElement>(null);
+  const picksRef = useRef<HTMLDivElement>(null);
 
   const plant = async (e: React.FormEvent) => {
     e.preventDefault();
     const clean = name.trim();
-    if (clean && !NAME_PATTERN.test(clean)) return setStatus("bad_name");
+    const next: Errors = {};
+    if (!clean) next.name = NAME_ERROR.missing;
+    else if (!NAME_PATTERN.test(clean) || clean.length > NAME_MAX) next.name = NAME_ERROR.bad;
+    if (!kind) next.kind = FLOWER_ERROR;
+    setErrors(next);
+    if (next.name || next.kind) {
+      setStatus("invalid");
+      // send focus to the first thing to fix
+      if (next.name) nameRef.current?.focus();
+      else picksRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+      return;
+    }
     setStatus("sending");
     try {
       const res = await fetch("/api/guestbook", {
@@ -66,167 +71,161 @@ export function Guestbook() {
       });
       const data: { flower?: GuestFlower; error?: string } = await res.json().catch(() => ({}));
       if (res.ok && data.flower) {
-        setFlowers((f) => [data.flower as GuestFlower, ...f]);
+        guestStore.plant(data.flower);
         setName("");
+        setKind(null);
         setStatus("done");
-      } else setStatus(res.status === 429 ? "cooldown" : data.error === "bad_name" ? "bad_name" : "error");
+      } else if (data.error === "missing_name" || data.error === "bad_name") {
+        setErrors({ name: data.error === "missing_name" ? NAME_ERROR.missing : NAME_ERROR.bad });
+        setStatus("invalid");
+        nameRef.current?.focus();
+      } else setStatus(res.status === 429 ? "cooldown" : "error");
     } catch {
       setStatus("error");
     }
   };
 
-  // back rows first so nearer flowers overlap farther ones
-  const placed = flowers
-    .slice(0, 60)
-    .map((f) => {
-      const row = Math.floor(hash(f.id, 7) * 3);
-      const x = 50 + hash(f.id, 13) * 900;
-      return { f, row, x, y: groundY(x) + 6 + row * 20, h: 46 + hash(f.id, 29) * 44, s: 0.95 + row * 0.2 };
-    })
-    .sort((a, b) => a.row - b.row);
+  const named = flowers.filter((f) => f.name);
+  const unnamed = flowers.length - named.length;
+  const when = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
   return (
-    <div className="grid lg:grid-cols-12 gap-8 items-start">
-      <div className="lg:col-span-8 min-w-0">
-        <div className="guest-field">
-          <GardenSvg
-            viewBox="0 0 1000 360"
-            preserveAspectRatio="xMidYMax slice"
-            className="w-full h-full block"
-            label={`A field with ${flowers.length} flowers planted by visitors`}
-          >
-            <defs>
-              <linearGradient id="gb-sky" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#011f1e" />
-                <stop offset="65%" stopColor="#013230" />
-                <stop offset="100%" stopColor="#0b4f4a" />
-              </linearGradient>
-            </defs>
-            <rect width="1000" height="360" fill="url(#gb-sky)" />
-            <Stars count={46} w={1000} h={210} />
-            <Orb x={860} y={70} r={30} kind="moon" />
-            <path d="M0 250 Q160 190 330 236 T640 222 T1000 240 V360 H0Z" fill="#22422f" />
-            {placed.map(({ f, x, y, h, s }, i) => (
-              <g key={f.id}>
-                <title>{f.name ? `${f.name}'s ${f.kind}` : `A ${f.kind}`}</title>
-                <Flower
-                  x={x}
-                  y={y}
-                  h={h}
-                  kind={f.kind}
-                  color={f.color}
-                  scale={s}
-                  delay={Math.min(i, 20) * 0.05}
-                  lean={hash(f.id, 3) > 0.5 ? 5 : -5}
-                />
-              </g>
-            ))}
-            <ellipse cx="500" cy="590" rx="820" ry="360" fill="#3d7f56" stroke="#012624" strokeWidth="2" />
-            <ellipse
-              cx="500"
-              cy="612"
-              rx="800"
-              ry="360"
-              fill="none"
-              stroke="#2a5c3d"
-              strokeOpacity="0.5"
-              strokeWidth="5"
-              strokeDasharray="1 14"
-              strokeLinecap="round"
-            />
-          </GardenSvg>
-          {loaded && flowers.length === 0 && (
-            <p className="guest-empty">Nothing planted yet. Yours could be the first.</p>
-          )}
-          <span className="plot-caption">
-            {flowers.length === 0
-              ? "The visitors' field"
-              : `${flowers.length} ${flowers.length === 1 ? "flower" : "flowers"} planted by visitors`}
-          </span>
-        </div>
-
-        {flowers.some((f) => f.name) && (
-          <ul className="flex flex-wrap gap-2 mt-5" aria-label="Recent visitors">
-            {flowers
-              .filter((f) => f.name)
-              .slice(0, 12)
-              .map((f) => (
-                <li key={f.id} className="chip" style={{ cursor: "default" }}>
-                  <span
-                    className="guest-dot"
-                    style={{ background: f.kind === "sunflower" ? "var(--accent-3)" : f.color }}
-                  />{" "}
-                  {f.name}
+    <div className="gb">
+      <div className="gb-field-col">
+        {/* back: who has visited, newest first */}
+        {loaded && named.length === 0 && <p className="gb-more">Nothing planted yet. Yours could be the first.</p>}
+        {named.length > 0 && (
+          <div className="gb-visitors">
+            <h3 className="hp-subtitle">Who stopped by</h3>
+            <ol className="ledger ledger-tight" aria-label="Recent visitors">
+              {named.slice(0, 8).map((f) => (
+                <li key={f.id} className="ledger-row">
+                  <span className="ledger-when">{f.at ? when.format(new Date(f.at)) : ""}</span>
+                  <span className="ledger-what gb-visitor">
+                    <span
+                      className="guest-dot"
+                      aria-hidden="true"
+                      style={{ background: f.kind === "sunflower" ? "var(--accent-3)" : f.color }}
+                    />
+                    <span className="ledger-role">{f.name}</span>
+                    <span className="ledger-where">planted a {LABEL[f.kind].toLowerCase()}</span>
+                  </span>
                 </li>
               ))}
-          </ul>
+            </ol>
+            {(named.length > 8 || unnamed > 0) && (
+              <p className="gb-more">
+                {named.length > 8 ? `and ${named.length - 8} more by name` : ""}
+                {named.length > 8 && unnamed > 0 ? ", " : ""}
+                {unnamed > 0 ? `${unnamed} planted without a name` : ""}
+              </p>
+            )}
+          </div>
         )}
       </div>
 
-      <form onSubmit={plant} className="lg:col-span-4 stage-card p-6 space-y-6">
-        <div>
-          <label htmlFor="guest-name" className="meta-label block mb-2">
-            Your name (optional)
+      {/* back: the planting slip */}
+      <form onSubmit={plant} className="label gb-form" noValidate>
+        <div className="field" data-invalid={errors.name ? true : undefined}>
+          <label htmlFor="guest-name" className="field-term">
+            Your name
           </label>
-          <input
-            id="guest-name"
-            className="guest-input"
-            value={name}
-            maxLength={NAME_MAX}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Ana"
-            autoComplete="off"
-          />
+          <div className="field-value">
+            <input
+              ref={nameRef}
+              id="guest-name"
+              className="guest-input"
+              value={name}
+              maxLength={NAME_MAX}
+              onChange={(e) => {
+                setName(e.target.value);
+                if (errors.name) setErrors((er) => ({ ...er, name: undefined }));
+              }}
+              placeholder="e.g. Ana"
+              autoComplete="given-name"
+              required
+              aria-required="true"
+              aria-invalid={errors.name ? true : undefined}
+              aria-describedby={errors.name ? "guest-name-error" : undefined}
+            />
+            {errors.name && (
+              <p id="guest-name-error" className="gb-error">
+                <CircleAlert className="gb-error-icon" aria-hidden="true" />
+                {errors.name}
+              </p>
+            )}
+          </div>
         </div>
 
-        <fieldset>
-          <legend className="meta-label mb-2">Flower</legend>
-          <div className="flex flex-wrap gap-2">
-            {GUEST_KINDS.map((k) => (
-              <button
-                type="button"
-                key={k}
-                className="chip"
-                data-active={kind === k}
-                aria-pressed={kind === k}
-                onClick={() => setKind(k)}
-              >
-                {LABEL[k]}
-              </button>
-            ))}
-          </div>
-        </fieldset>
-
-        <fieldset disabled={kind === "sunflower"} style={{ opacity: kind === "sunflower" ? 0.4 : 1 }}>
-          <legend className="meta-label mb-2">
-            Colour{kind === "sunflower" ? " (sunflowers are always yellow)" : ""}
-          </legend>
-          <div className="flex gap-3">
-            {GUEST_COLORS.map((c, i) => (
-              <button
-                type="button"
-                key={c}
-                className="guest-swatch"
-                style={{ background: c }}
-                data-active={color === c}
-                aria-pressed={color === c}
-                aria-label={COLOR_NAME[i]}
-                onClick={() => setColor(c)}
-              />
-            ))}
-          </div>
-        </fieldset>
-
-        <button type="submit" className="btn-ink" disabled={status === "sending"}>
-          Plant it
-        </button>
-        <p
-          className="text-sm min-h-[2.5rem]"
-          role="status"
-          style={{ color: status === "done" ? "var(--leaf)" : "var(--text-secondary)" }}
+        <fieldset
+          className="field"
+          data-invalid={errors.kind ? true : undefined}
+          aria-describedby={errors.kind ? "guest-kind-error" : undefined}
         >
-          {MESSAGE[status]}
-        </p>
+          <legend className="field-term gb-legend">Flower</legend>
+          <div className="field-value">
+            <div className="gb-picks" ref={picksRef}>
+              {GUEST_KINDS.map((k) => (
+                <button
+                  type="button"
+                  key={k}
+                  className="gb-pick"
+                  aria-pressed={kind === k}
+                  onClick={() => {
+                    setKind(k);
+                    if (errors.kind) setErrors((er) => ({ ...er, kind: undefined }));
+                  }}
+                >
+                  {LABEL[k]}
+                </button>
+              ))}
+            </div>
+            {errors.kind && (
+              <p id="guest-kind-error" className="gb-error">
+                <CircleAlert className="gb-error-icon" aria-hidden="true" />
+                {errors.kind}
+              </p>
+            )}
+          </div>
+        </fieldset>
+
+        <fieldset className="field" disabled={kind === "sunflower"}>
+          <legend className="field-term gb-legend">Colour</legend>
+          <div className="field-value">
+            <div className="gb-swatches">
+              {GUEST_COLORS.map((c, i) => (
+                <button
+                  type="button"
+                  key={c}
+                  className="guest-swatch"
+                  style={{ background: c }}
+                  data-active={color === c}
+                  aria-pressed={color === c}
+                  aria-label={COLOR_NAME[i]}
+                  onClick={() => setColor(c)}
+                />
+              ))}
+            </div>
+            {kind === "sunflower" && <p className="gb-note">Sunflowers are always yellow.</p>}
+          </div>
+        </fieldset>
+
+        <div className="gb-submit">
+          <button type="submit" className="door door-primary" disabled={status === "sending"}>
+            Plant it
+          </button>
+          <p className="gb-status" role="status" data-done={status === "done" || undefined} data-invalid={status === "invalid" || undefined}>
+            {MESSAGE[status]}
+            {status === "done" && (
+              <>
+                {" "}
+                <a href="#garden" className="ink-link">
+                  See it in the garden
+                </a>
+              </>
+            )}
+          </p>
+        </div>
       </form>
     </div>
   );
