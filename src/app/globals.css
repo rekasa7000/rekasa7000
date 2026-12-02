@@ -4622,11 +4622,27 @@ body:has(.grove-root) .crt-overlay {
   color: var(--g-dim);
 }
 
+/* the grove's card is always dark, so its main button keeps one look in either theme:
+   a cream pill with teal type and an orange shadow */
 .grove-go {
   margin-top: 1rem;
-  border-color: var(--g-orange) !important;
+  background: var(--g-cream) !important;
   color: var(--g-deep) !important;
-  box-shadow: 4px 4px 0 rgba(243, 235, 221, 0.35) !important;
+  border-color: var(--g-cream) !important;
+  box-shadow: 4px 4px 0 var(--g-orange) !important;
+}
+
+.grove-go:hover:not(:disabled) {
+  box-shadow: 6px 6px 0 var(--g-orange) !important;
+}
+
+.grove-go:active:not(:disabled) {
+  box-shadow: 1px 1px 0 var(--g-orange) !important;
+}
+
+.grove-go:focus-visible {
+  outline: 2px solid var(--g-cream);
+  outline-offset: 4px;
 }
 
 .grove-privacy {
