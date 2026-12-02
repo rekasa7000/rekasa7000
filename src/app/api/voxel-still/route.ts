@@ -14,13 +14,27 @@ import { NextResponse } from "next/server";
 export const runtime = "nodejs";
 
 const MAX_BYTES = 4 * 1024 * 1024;
+const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** both the page (Origin) and the address it reached (Host) must be this machine, by name */
+function fromLocalLab(req: Request) {
+  const origin = req.headers.get("origin");
+  const host = req.headers.get("host");
+  if (!origin || !host) return false;
+  try {
+    const o = new URL(origin);
+    const h = new URL(`http://${host}`);
+    // checking the Host name too defeats DNS rebinding, where a foreign name points at 127.0.0.1
+    return o.protocol === "http:" && LOCAL.has(o.hostname) && LOCAL.has(h.hostname) && o.host === h.host;
+  } catch {
+    return false;
+  }
+}
 
 export async function POST(req: Request) {
   if (process.env.NODE_ENV === "production") return new NextResponse(null, { status: 404 });
 
-  const origin = req.headers.get("origin");
-  const host = req.headers.get("host");
-  if (!req.headers.get("content-type")?.startsWith("application/json") || (origin && new URL(origin).host !== host)) {
+  if (!req.headers.get("content-type")?.startsWith("application/json") || !fromLocalLab(req)) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
