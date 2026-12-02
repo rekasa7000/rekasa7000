@@ -44,7 +44,11 @@ export async function POST(req: Request) {
   if (!GUEST_KINDS.includes(kind) || !(GUEST_COLORS as readonly string[]).includes(color)) {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
-  if (name.length > NAME_MAX || (name && (!NAME_PATTERN.test(name) || isBlockedName(name)))) {
+  // every flower needs a name: the field is a record of who visited
+  if (!name) {
+    return NextResponse.json({ error: "missing_name" }, { status: 400 });
+  }
+  if (name.length > NAME_MAX || !NAME_PATTERN.test(name) || isBlockedName(name)) {
     return NextResponse.json({ error: "bad_name" }, { status: 400 });
   }
 
