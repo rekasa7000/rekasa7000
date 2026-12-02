@@ -558,6 +558,13 @@ export class VoxelTree {
   private regrowRate = 0;
   regrowing = false;
   structureDirty = false;
+  /**
+   * In a shared game a guest's trees mirror the host's: they ignore damage from local spells,
+   * stop spreading fire and thawing on their own, and change only through `applyCell`.
+   */
+  puppet = false;
+  /** while hosting: every cell whose kind or state changed since the host last sent them */
+  dirty: Set<number> | null = null;
   windBoost = 1;
   fireX = 0;
   fireY = 0;
@@ -886,7 +893,13 @@ export class VoxelTree {
   }
 
   removeCell(id: number) {
+    if (this.puppet) return false;
+    return this.drop(id);
+  }
+
+  private drop(id: number) {
     if (!this.kind[id]) return false;
+    this.dirty?.add(id);
     this.kind[id] = 0;
     this.alive--;
     this.state[id] = NORMAL;
@@ -900,6 +913,7 @@ export class VoxelTree {
   }
 
   ignite(id: number) {
+    if (this.puppet) return;
     const s = this.state[id];
     if (!this.kind[id] || s === BURNING || s === CHARRED) return;
     if (s === FROZEN) {
@@ -912,9 +926,11 @@ export class VoxelTree {
     const k = this.kind[id];
     this.dur[id] = k === LEAF ? 0.9 + Math.random() * 1.4 : k === FRUIT ? 1.8 : 3.5 + Math.random() * 4.5;
     this.burning.add(id);
+    this.dirty?.add(id);
   }
 
   private thaw(id: number) {
+    this.dirty?.add(id);
     this.frozen.delete(id);
     this.state[id] = this.scar[id] ? CHARRED : NORMAL;
     this.paint(id);
@@ -922,6 +938,7 @@ export class VoxelTree {
 
   /** remove a ragged ball of voxels; frozen and charred wood breaks further out */
   blast(p: THREE.Vector3, r: number) {
+    if (this.puppet) return [] as number[];
     const out: number[] = [];
     this.sphere(p, r * 1.6, (id, d) => {
       const s = this.state[id];
@@ -934,6 +951,7 @@ export class VoxelTree {
 
   /** remove a flat disc of voxels: a clean horizontal cut */
   slice(p: THREE.Vector3, radius: number, half: number) {
+    if (this.puppet) return [] as number[];
     const out: number[] = [];
     this.sphere(p, Math.hypot(radius, half) + this.vs, (id) => {
       if (Math.abs(this.wy(id) - p.y) > half) return;
@@ -946,6 +964,7 @@ export class VoxelTree {
 
   /** remove a thin upright disc of voxels: a clean vertical cut through p, facing (nx, nz) */
   cutPlane(p: THREE.Vector3, nx: number, nz: number, radius: number, half: number) {
+    if (this.puppet) return [] as number[];
     const out: number[] = [];
     this.sphere(p, radius, (id) => {
       const d = (this.wx(id) - p.x) * nx + (this.wz(id) - p.z) * nz;
@@ -956,6 +975,7 @@ export class VoxelTree {
   }
 
   igniteSphere(p: THREE.Vector3, r: number, chance: number) {
+    if (this.puppet) return;
     this.sphere(p, r, (id, d) => {
       if (Math.random() < chance * (1 - (d / r) * 0.6)) this.ignite(id);
     });
@@ -963,8 +983,10 @@ export class VoxelTree {
 
   extinguish(p: THREE.Vector3, r: number) {
     let n = 0;
+    if (this.puppet) return n;
     this.sphere(p, r, (id) => {
       if (this.state[id] !== BURNING) return;
+      this.dirty?.add(id);
       this.burning.delete(id);
       this.state[id] = this.kind[id] === BARK ? CHARRED : NORMAL;
       if (this.kind[id] === BARK) this.scar[id] = 1;
@@ -977,8 +999,10 @@ export class VoxelTree {
 
   freezeSphere(p: THREE.Vector3, r: number) {
     let n = 0;
+    if (this.puppet) return n;
     this.sphere(p, r, (id, d) => {
       if (d > r * (0.75 + Math.random() * 0.3)) return;
+      this.dirty?.add(id);
       if (this.state[id] === BURNING) {
         this.burning.delete(id);
         this.fx.steam(this.wx(id), this.wy(id), this.wz(id));
@@ -997,6 +1021,7 @@ export class VoxelTree {
 
   /** every frozen voxel within r, removed */
   shatter(p: THREE.Vector3, r: number) {
+    if (this.puppet) return [] as number[];
     const out: number[] = [];
     this.sphere(p, r, (id) => {
       if (this.state[id] === FROZEN) out.push(id);
@@ -1007,6 +1032,7 @@ export class VoxelTree {
 
   /** shaking or wind tears loose leaves and fruit, most of all on the side facing the push */
   strip(dirX: number, dirZ: number, cap: number, chance: number) {
+    if (this.puppet) return [] as number[];
     const out: number[] = [];
     for (let id = 0; id < this.n && out.length < cap; id++) {
       const k = this.kind[id];
@@ -1035,6 +1061,7 @@ export class VoxelTree {
 
   /** grow every missing or damaged voxel back over a few seconds, roots first */
   regrow(seconds: number) {
+    if (this.puppet) return 0;
     const q: number[] = [];
     for (let id = 0; id < this.n; id++)
       if (this.kind[id] !== this.orig[id] || this.state[id] !== NORMAL || this.scar[id]) q.push(id);
@@ -1047,6 +1074,7 @@ export class VoxelTree {
     this.regrowing = q.length > 0;
     for (const id of this.burning) {
       this.state[id] = NORMAL;
+      this.dirty?.add(id);
       this.paint(id);
     }
     this.burning.clear();
@@ -1125,7 +1153,7 @@ export class VoxelTree {
       sy += y;
       sz += z;
       const rate = (k === LEAF ? 2.6 : k === FRUIT ? 1.2 : 0.6) * this.windBoost;
-      if (Math.random() < rate * dt) {
+      if (!this.puppet && Math.random() < rate * dt) {
         const [a, b, c] = NB[(Math.random() * NB.length) | 0];
         const nb = this.atCell(this.cx[id] + a, this.cy[id] + b, this.cz[id] + c);
         if (nb >= 0) this.ignite(nb);
@@ -1138,7 +1166,7 @@ export class VoxelTree {
       this.color[o + 1] = 0.12 + f * 0.4 - life * 0.08;
       this.color[o + 2] = 0.01 + f * 0.03;
       this.glow[id] = 0.55 + f * 0.6;
-      if (t >= this.dur[id]) done.push(id);
+      if (t >= this.dur[id] && !this.puppet) done.push(id);
     }
     if (burning.size) {
       this.fireX = sx / burning.size;
@@ -1153,10 +1181,11 @@ export class VoxelTree {
         this.scar[id] = 1;
         this.cool[id] = 1;
         this.cooling.add(id);
+        this.dirty?.add(id);
         this.paint(id);
       } else {
         this.fx.ash(this.wx(id), this.wy(id), this.wz(id), this.vs);
-        this.removeCell(id);
+        this.drop(id);
       }
     }
 
@@ -1169,10 +1198,11 @@ export class VoxelTree {
       this.paint(id);
     }
 
-    for (const id of this.frozen) {
-      this.t[id] += dt;
-      if (this.t[id] >= this.dur[id]) this.thaw(id);
-    }
+    if (!this.puppet)
+      for (const id of this.frozen) {
+        this.t[id] += dt;
+        if (this.t[id] >= this.dur[id]) this.thaw(id);
+      }
 
     this.sprouted.length = 0;
     if (this.regrowing) {
@@ -1180,6 +1210,7 @@ export class VoxelTree {
       while (this.regrowPos < this.regrowQ.length && this.regrowAt >= 1) {
         this.regrowAt -= 1;
         const id = this.regrowQ[this.regrowPos++];
+        this.dirty?.add(id);
         if (!this.kind[id]) this.alive++;
         this.kind[id] = this.orig[id];
         this.state[id] = NORMAL;
@@ -1221,6 +1252,70 @@ export class VoxelTree {
       this.mesh.instanceMatrix.needsUpdate = true;
       this.matDirty = false;
     }
+  }
+
+  /* ── sharing a game ── */
+
+  /** a cell as the host has it: true when this removed it, so the caller can show it breaking */
+  applyCell(id: number, kind: number, state: number, scar: number) {
+    if (id < 0 || id >= this.n) return false;
+    if (!kind) return this.drop(id);
+    if (!this.kind[id]) {
+      this.alive++;
+      this.growing.set(id, 0);
+      if (this.sprouted.length < 24) this.sprouted.push(id);
+      this.structureDirty = true;
+    }
+    this.kind[id] = kind;
+    const prev = this.state[id];
+    this.burning.delete(id);
+    this.frozen.delete(id);
+    this.state[id] = state;
+    this.scar[id] = scar;
+    if (state === BURNING) {
+      // the host decides when it burns out; here it only flickers
+      this.t[id] = 0;
+      this.dur[id] = 1e9;
+      this.burning.add(id);
+    } else if (state === FROZEN) {
+      this.t[id] = 0;
+      this.dur[id] = 1e9;
+      this.frozen.add(id);
+    } else if (state === CHARRED && prev === BURNING) {
+      this.cool[id] = 1;
+      this.cooling.add(id);
+    }
+    this.paint(id);
+    return false;
+  }
+
+  /** every cell back as it first grew, before a host's picture of the tree is laid over it */
+  resetPristine() {
+    this.burning.clear();
+    this.frozen.clear();
+    this.cooling.clear();
+    this.growing.clear();
+    this.regrowQ = [];
+    this.regrowing = false;
+    for (let id = 0; id < this.n; id++) {
+      if (this.kind[id] === this.orig[id] && this.state[id] === NORMAL && !this.scar[id]) continue;
+      if (!this.kind[id]) this.alive++;
+      this.kind[id] = this.orig[id];
+      this.state[id] = NORMAL;
+      this.scar[id] = 0;
+      this.cool[id] = 0;
+      this.place(id, 1);
+      this.paint(id);
+    }
+    this.structureDirty = true;
+  }
+
+  /** every cell that differs from how the tree first grew, for a player who has just joined */
+  changedCells() {
+    const out: number[] = [];
+    for (let id = 0; id < this.n; id++)
+      if (this.kind[id] !== this.orig[id] || this.state[id] !== NORMAL || this.scar[id]) out.push(id);
+    return out;
   }
 
   dispose() {

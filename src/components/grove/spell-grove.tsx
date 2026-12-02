@@ -70,6 +70,7 @@ import {
   type Gesture,
   type SkillId,
 } from "./spells";
+import { DownNote, PlayersPanel, TogetherPanel, useTogether } from "./together";
 import { createVoice, voiceSupported } from "./voice";
 
 /** A meteor: a voxel rock with a fiery tail. Lucide has no meteor, so it is drawn here. */
@@ -189,6 +190,7 @@ export function SpellGrove() {
   const [flash, setFlash] = useState<{ color: string; strength: number; n: number } | null>(null);
   const [want, setWant] = useState<{ voice: boolean; hands: boolean }>({ voice: false, hands: false });
   const [picker, setPicker] = useState<CharId[] | null>(null);
+  const together = useTogether(api);
 
   const c = CHAR[char];
 
@@ -605,6 +607,8 @@ export function SpellGrove() {
           {toast.text}
         </div>
       )}
+      {hud?.net && !intro && <PlayersPanel net={hud.net} onLeave={together.leave} />}
+      {hud?.net?.down && !intro && <DownNote down={hud.net.down} />}
       {(mic.msg || (cam.msg && !cam.on)) && !intro && (
         <div className="grove-warn" role="alert">
           {mic.msg ?? cam.msg}
@@ -964,6 +968,8 @@ export function SpellGrove() {
                 : "W A S D to walk, Shift to run, Space to jump, the mouse to look. Skills land where you look. Saying any skill's name switches to its character for you."}{" "}
               Breaking wood fills the evolution meter; when it is full, fuse two characters (F, the Evolve button, or say “evolve fire and earth”).
             </p>
+
+            <TogetherPanel t={together} onPlay={enter} />
 
             <button type="button" className="btn-ink grove-go" onClick={enter}>
               {entered ? "Back to the grove" : "Enter the grove"}

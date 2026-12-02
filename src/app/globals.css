@@ -6510,3 +6510,293 @@ button.play-packet {
   text-underline-offset: 0.2em;
   text-decoration-thickness: 1px;
 }
+
+/* ── Spell Grove: playing together on one Wi-Fi (lobby, players, down) ── */
+
+.grove-together {
+  margin-top: 1.1rem;
+}
+
+.grove-together-open {
+  width: 100%;
+  margin-top: 0.55rem;
+}
+
+.grove-modes-two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.grove-together-name {
+  display: grid;
+  gap: 0.3rem;
+  margin-top: 0.55rem;
+}
+
+.grove-together-label {
+  margin: 0.95rem 0 0.35rem;
+  font-family: var(--stack-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--g-dim);
+}
+
+.grove-together-name .grove-together-label {
+  margin: 0;
+}
+
+.grove-together-input {
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+  border-radius: 10px;
+  border: 1.5px solid var(--g-line);
+  background: rgba(243, 235, 221, 0.06);
+  color: var(--g-cream);
+  font: inherit;
+}
+
+.grove-together-input::placeholder {
+  color: var(--g-dim);
+  opacity: 0.8;
+}
+
+.grove-together-input:focus-visible {
+  outline: 2px solid var(--g-cream);
+  outline-offset: 2px;
+}
+
+.grove-together-input[aria-invalid="true"] {
+  border-style: dashed;
+  border-color: var(--g-cream);
+}
+
+.grove-together-help {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--g-dim);
+}
+
+.grove-together-help[data-invalid] {
+  color: var(--g-cream);
+}
+
+.grove-together-host,
+.grove-together-leave,
+.grove-room-join,
+.grove-players-leave {
+  border: 1.5px solid var(--g-cream);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--g-cream);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.grove-together-host {
+  margin-top: 0.7rem;
+  padding: 0.6rem 1.1rem;
+}
+
+.grove-together-host:hover:not(:disabled),
+.grove-together-leave:hover,
+.grove-room-join:hover:not(:disabled),
+.grove-players-leave:hover {
+  background: var(--g-cream);
+  color: #013230;
+}
+
+.grove-together-host:disabled,
+.grove-room-join:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.grove-rooms {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--g-line);
+}
+
+.grove-room {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--g-line);
+}
+
+.grove-room-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.grove-room-meta {
+  font-family: var(--stack-mono);
+  font-size: 0.75rem;
+  color: var(--g-dim);
+}
+
+.grove-room-join {
+  padding: 0.3rem 0.85rem;
+  font-size: 0.875rem;
+}
+
+.grove-together-note {
+  margin: 0.5rem 0 0;
+  font-size: 0.875rem;
+  color: var(--g-dim);
+}
+
+.grove-together-note[data-error] {
+  padding-left: 0.6rem;
+  border-left: 2px solid var(--g-cream);
+  color: var(--g-cream);
+}
+
+.grove-together-live {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin-top: 0.75rem;
+}
+
+.grove-together-live p {
+  margin: 0;
+}
+
+.grove-together-leave {
+  padding: 0.4rem 0.95rem;
+}
+
+/* in the grove: the players, top left under the header */
+.grove-players {
+  position: fixed;
+  z-index: 6;
+  left: 1rem;
+  top: calc(env(safe-area-inset-top, 0px) + 4.75rem);
+  width: min(15rem, calc(100vw - 2rem));
+  padding: 0.7rem 0.8rem 0.8rem;
+  border-radius: 14px;
+  background: var(--g-panel);
+  border: 1.5px solid var(--g-line);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--g-cream);
+}
+
+.grove-players-head {
+  margin: 0 0 0.4rem;
+  font-family: var(--stack-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--g-dim);
+}
+
+.grove-players-list {
+  margin: 0 0 0.6rem;
+  padding: 0;
+  list-style: none;
+}
+
+.grove-player {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0;
+  font-size: 0.875rem;
+}
+
+.grove-player[data-down] {
+  opacity: 0.5;
+}
+
+.grove-player-dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 2px;
+}
+
+.grove-player-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.grove-player[data-me] .grove-player-name {
+  font-weight: 700;
+}
+
+.grove-player-you {
+  font-weight: 400;
+  color: var(--g-dim);
+}
+
+.grove-player-hp {
+  width: 3rem;
+  height: 0.35rem;
+  background: rgba(243, 235, 221, 0.18);
+}
+
+.grove-player-hp span {
+  display: block;
+  height: 100%;
+  background: var(--g-cream);
+  transition: width 0.2s ease;
+}
+
+.grove-player-score {
+  min-width: 1.2rem;
+  font-family: var(--stack-mono);
+  text-align: right;
+}
+
+.grove-players-leave {
+  padding: 0.3rem 0.85rem;
+  font-size: 0.8125rem;
+}
+
+/* versus: down for a moment */
+.grove-down {
+  position: fixed;
+  z-index: 7;
+  left: 50%;
+  top: 38%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.9rem 1.2rem;
+  border-radius: 14px;
+  background: var(--g-panel);
+  border: 1.5px solid var(--g-line);
+  color: var(--g-cream);
+  text-align: center;
+}
+
+.grove-down b {
+  font-family: var(--stack-display);
+  font-size: 1.75rem;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+@media (max-width: 640px) {
+  .grove-modes-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .grove-players {
+    width: min(12rem, calc(100vw - 2rem));
+    font-size: 0.8125rem;
+  }
+}
