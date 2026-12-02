@@ -85,10 +85,16 @@ const gathered = (pc: RTCPeerConnection) =>
 const RTC: RTCConfiguration = { iceServers: [] };
 const CONNECT_MS = 12000;
 
-const randomPeer = () => Math.random().toString(36).slice(2, 10);
+/** lowercase letters and digits from the browser's secure random source */
+const randomId = (n: number) => {
+  const bytes = crypto.getRandomValues(new Uint8Array(n));
+  return Array.from(bytes, (b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
+};
 
 export class Lobby {
-  private me = randomPeer();
+  private me = randomId(12);
+  /** proves to the lobby that requests for `me` come from this page; never shown to anyone */
+  private key = `k${randomId(31)}`;
   private live = false;
   private poller: ReturnType<typeof setInterval> | null = null;
   private polling = false;
@@ -117,7 +123,7 @@ export class Lobby {
       return;
     }
     this.onState({ kind: "looking" });
-    const first = await signal({ op: "poll", peer: this.me, rooms: true });
+    const first = await this.call({ op: "poll", rooms: true });
     if (!first) {
       this.onState({ kind: "error", text: "Couldn't reach the lobby. Check your connection and try again." });
       return;
@@ -128,13 +134,17 @@ export class Lobby {
     this.poller = setInterval(() => void this.poll(), 1000);
   }
 
+  private call(body: Record<string, unknown>) {
+    return signal({ ...body, peer: this.me, key: this.key });
+  }
+
   private async poll() {
     // a guest that is playing needs no more mail
     if (!this.live || this.polling || (this.role === "guest" && this.hostPeer?.open)) return;
     this.polling = true;
     this.ticks++;
     if (this.role === "host" && Date.now() - this.lastAd > 5000) this.advertise();
-    const r = await signal({ op: "poll", peer: this.me, rooms: this.role === "idle" && this.ticks % 2 === 0 });
+    const r = await this.call({ op: "poll", rooms: this.role === "idle" && this.ticks % 2 === 0 });
     this.polling = false;
     if (r) this.take(r);
   }
@@ -152,12 +162,12 @@ export class Lobby {
   private advertise() {
     const players = 1 + [...this.peers.values()].filter((p) => p.open).length;
     this.lastAd = Date.now();
-    void signal({ op: "advertise", peer: this.me, name: this.name, mode: this.mode, players, max: MAX_PLAYERS });
+    void this.call({ op: "advertise", name: this.name, mode: this.mode, players, max: MAX_PLAYERS });
     this.onState({ kind: "hosting", mode: this.mode, players });
   }
 
   private sig(to: string, kind: Sig["kind"], data?: unknown) {
-    void signal({ op: "send", peer: this.me, to, kind, data });
+    void this.call({ op: "send", to, kind, data });
   }
 
   /* ── hosting ── */
@@ -343,7 +353,7 @@ export class Lobby {
 
   private withdraw = () => {
     if (this.role !== "host") return;
-    const body = JSON.stringify({ op: "unadvertise", peer: this.me });
+    const body = JSON.stringify({ op: "unadvertise", peer: this.me, key: this.key });
     navigator.sendBeacon?.("/api/grove/signal", new Blob([body], { type: "application/json" }));
   };
 
@@ -371,7 +381,7 @@ export class Lobby {
     this.peers.clear();
     this.hostPeer = null;
     this.role = "idle";
-    if (wasHost) void signal({ op: "unadvertise", peer: this.me });
+    if (wasHost) void this.call({ op: "unadvertise" });
     if (this.live) this.onState({ kind: "ready" });
   }
 

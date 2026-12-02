@@ -2109,6 +2109,7 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
 
   /** a whirl that wanders and does something on the way: fire, water, sand, a vacuum */
   const whirl = (p: THREE.Vector3, life: number, mat: THREE.Material, fx: (q: THREE.Vector3) => void) => {
+    if (tornadoes.length >= 10) return;
     const g = new THREE.Group();
     for (let y = 0; y < 10; y++) {
       const ringG = new THREE.Group();
@@ -2607,6 +2608,11 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
     tpitch: number;
     seen: boolean;
     avatar: Avatar;
+    /** when each of this player's skills is ready again, as the host counts it */
+    ready: Record<string, number>;
+    lastCast: number;
+    /** the fusion this player is using, as the host has seen it */
+    fusion: { key: string; until: number } | null;
   }
   const remotes = new Map<number, Remote>();
   const self = {
@@ -2643,11 +2649,12 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
   /* ── reading what arrives: nothing is trusted to be well formed ── */
 
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
-  const asChar = (v: unknown): CharId => (typeof v === "string" && v in CHAR ? (v as CharId) : "fire");
+  const own = (o: object, k: unknown): k is string => typeof k === "string" && Object.prototype.hasOwnProperty.call(o, k);
+  const asChar = (v: unknown): CharId => (own(CHAR, v) ? (v as CharId) : "fire");
   const asPair = (v: unknown): [CharId, CharId] | null =>
-    Array.isArray(v) && v.length === 2 && v.every((c) => typeof c === "string" && c in CHAR) ? [v[0] as CharId, v[1] as CharId] : null;
+    Array.isArray(v) && v.length === 2 && v.every((c) => own(CHAR, c)) ? [v[0] as CharId, v[1] as CharId] : null;
   const asSkills = (v: unknown): SkillId[] =>
-    Array.isArray(v) ? v.filter((x): x is SkillId => typeof x === "string" && x in SKILL).slice(0, 2) : [];
+    Array.isArray(v) ? v.filter((x): x is SkillId => own(SKILL, x)).slice(0, 2) : [];
   const asName = (v: unknown) => (typeof v === "string" ? v.trim().slice(0, 16) : "") || "Player";
   const LIVES: TreeLife[] = ["alive", "dead", "regrowing"];
   const asLife = (v: unknown): TreeLife => (LIVES.includes(v as TreeLife) ? (v as TreeLife) : "alive");
@@ -2690,6 +2697,9 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
       tpitch: 0,
       seen: false,
       avatar,
+      ready: {},
+      lastCast: -1,
+      fusion: null,
     };
     remotes.set(id, r);
     rosterDirty = true;
@@ -2841,7 +2851,8 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
 
   /** another player's spell: for real on the host, to look at on a guest */
   const castRemote = (r: Remote, ids: SkillId[], fz: [CharId, CharId] | null, fs?: number) => {
-    if (!r.alive || !ids.length) return;
+    if (!r.alive || !ids.length || t - r.lastCast < 0.1) return;
+    r.lastCast = t;
     r.power = fz ? 1.3 : 1;
     aimFrom(r);
     r.avatar.cast();
@@ -2966,6 +2977,26 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
     if (reason) cb.onToast(reason);
   };
 
+  /**
+   * The host holds guests to the same rules as itself: each skill only once its cooldown has run
+   * (with a little slack for the network), and evolved skills only from one pair at a time, for
+   * no longer than an evolution lasts. A guest's evolution meter lives on the guest's own machine,
+   * so the host cannot check that it was full.
+   */
+  const allowed = (r: Remote, id: SkillId, fz: [CharId, CharId] | null, fs: number | undefined) => {
+    const evolved = fz && fs !== undefined;
+    if (evolved) {
+      const key = fusionKey(fz[0], fz[1]);
+      if (!r.fusion || t > r.fusion.until) r.fusion = { key, until: t + FUSION_SECS };
+      else if (r.fusion.key !== key) return false;
+    }
+    const slot = evolved ? `${fusionKey(fz[0], fz[1])}:${fs}` : id;
+    const cd = evolved ? evolvedSkill(fz[0], fz[1], fs).cooldown : SKILL[id].cooldown;
+    if ((r.ready[slot] ?? 0) > t) return false;
+    r.ready[slot] = t + cd * 0.8;
+    return true;
+  };
+
   const fromGuest = (id: number, m: Record<string, unknown>) => {
     if (role !== "host") return;
     if (m.t === "hi") {
@@ -2983,7 +3014,7 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
       const ids = asSkills(m.ids);
       const fz = asPair(m.fz);
       const fs = asSlot(m.fs);
-      if (r && r.alive && ids.length) {
+      if (r && r.alive && ids.length && allowed(r, ids[0], fz, fs)) {
         castRemote(r, ids, fz, fs);
         session?.toAll({ t: "cast", by: id, ids, fz, fs }, false, id);
       }
