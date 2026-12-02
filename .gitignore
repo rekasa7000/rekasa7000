@@ -42,3 +42,6 @@ next-env.d.ts
 
 # playwright browser-test output
 /.playwright-mcp/
+
+# design-review screenshots (local captures, regenerated on demand)
+/.impeccable/review/
