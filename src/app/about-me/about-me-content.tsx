@@ -7,7 +7,7 @@ import { WORK_ENTRIES } from "@/lib/career-data";
 import { EMAIL, LINKS } from "@/lib/fronts";
 
 /*
- * About me, in the seed-packet system (DESIGN-PHILOSOPHY.md): the greenhouse plate is the
+ * About me, in the seed-packet system (DESIGN-PHILOSOPHY.md): the greenhouse diorama is the
  * front; who I am, how I work and where I'm headed are backs, set as plain ledgers.
  */
 

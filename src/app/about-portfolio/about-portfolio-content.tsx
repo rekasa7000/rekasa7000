@@ -13,7 +13,7 @@ import { EMAIL, LINKS } from "@/lib/fronts";
 const RULES = [
   {
     name: "Front and back",
-    text: "Every page is a seed packet: a painted front for the delight, a printed back for the facts. The facts never hide inside a picture.",
+    text: "Every page is a seed packet: a built front for the delight, a printed back for the facts. The facts never hide inside a picture.",
   },
   { name: "Orange once", text: "Orange marks the one thing that matters on the screen. Teal and cream carry everything else." },
   {
@@ -252,14 +252,15 @@ export function AboutPortfolioContent() {
                 <p>
                   The pages are laid out like a seed packet. Seed packets have printed a painted front and a back of
                   plain directions for over a century; nobody calls them too decorated, because the decoration is on
-                  the front and the facts are on the back. Here the painted plates and the games are the fronts, and
+                  the front and the facts are on the back. Here the voxel dioramas and the games are the fronts, and
                   roles, figures, skills and contact details are the backs, set like herbarium labels: the same fields,
                   in the same order, every time.
                 </p>
                 <p>
-                  Headlines are set in Anton, reading text in Archivo, and labels and figures in Courier Prime. The 3D
-                  scenes are built with three.js and stop moving for anyone who prefers reduced motion. The storybook
-                  plates were generated with Qwen-Image on Hugging Face.
+                  Headlines are set in Anton, reading text in Archivo, and labels and figures in Courier Prime. Every
+                  picture is a small voxel diorama built in code with three.js, from the same kit as the Spell Grove,
+                  and rendered to a still for phones; the live models stop moving for anyone who prefers reduced motion.
+                  Carlos is built the same way.
                 </p>
               </Prose>
 

@@ -12,7 +12,7 @@ import { CASE_STUDIES, visibleFacts, visibleResults } from "@/lib/case-studies";
 import { EMAIL, FRONTS } from "@/lib/fronts";
 
 /*
- * A case study as a seed packet: the painted plate is the front, the real product screenshot
+ * A case study as a seed packet: the voxel diorama is the front, the real product screenshot
  * is the proof, and need, flow, results and role are printed backs in fixed fields.
  */
 
