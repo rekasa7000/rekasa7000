@@ -4948,3 +4948,38 @@ body:has(.grove-root) .crt-overlay {
     display: none;
   }
 }
+
+/* ── voxel fronts: the still underneath, the live model over it (same model, so no jump) ── */
+
+.voxel-live,
+.voxel-stage {
+  position: absolute;
+  inset: 0;
+}
+
+.voxel-stage canvas {
+  outline: none;
+}
+
+/* a typed stake label naming whoever planted the flower under the pointer */
+.garden-tag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  padding: 0.2rem 0.5rem 0.25rem;
+  background: var(--packet-ink);
+  color: #f3ebdd;
+  font-family: var(--stack-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.packet-foot-link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
