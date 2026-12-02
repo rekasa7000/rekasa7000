@@ -490,6 +490,80 @@ export const FUSION_SECS = 30;
 /** voxels to destroy to fill the evolution meter */
 export const EVOLVE_VOXELS = 6000;
 
+/* ── evolved skills: what each fusion can do ── */
+
+/**
+ * Every fusion is a reaction between two elements, with five skills of its own, one per hand
+ * sign. The sign sets the form (a thrown bolt, a fall from the sky, a beam, a field that keeps
+ * working, a cataclysm); the reaction sets what it does to wood. Names are the fusion's own.
+ */
+export interface Evolved {
+  key: string;
+  slot: number;
+  name: string;
+  blurb: string;
+  cooldown: number;
+  words: string[];
+}
+
+const FORM = [
+  "A thrown bolt.",
+  "Falls from the sky.",
+  "A beam you sweep across the trees.",
+  "Leaves a field that keeps working.",
+  "The whole reaction at once.",
+];
+const EVOLVED_COOLDOWN = [0.7, 3, 2.6, 5, 10];
+
+const REACTIONS: Record<string, { line: string; skills: [string, string, string, string, string] }> = {
+  "earth+fire": { line: "Molten rock: it leaves pools of lava that keep burning into the wood.", skills: ["Lava Bomb", "Magma Meteor", "Lava Jet", "Lava Pool", "Volcano"] },
+  "fire+gravity": { line: "A small star: it pulls everything in, then bursts into flame.", skills: ["Star Shard", "Falling Star", "Solar Beam", "Gravity Furnace", "Supernova"] },
+  "fire+water": { line: "Scalding steam: it puts fires out but strips leaves and softens bark.", skills: ["Scald", "Steam Bomb", "Steam Jet", "Sauna", "Geyser Field"] },
+  "fire+ice": { line: "Thermal shock: wood freezes, then catches fire, and cracks apart.", skills: ["Frostfire Bolt", "Thermal Comet", "Frostfire Ray", "Thaw Field", "Thermal Shock"] },
+  "fire+lightning": { line: "Plasma: it arcs to the nearest wood and sets every arc alight.", skills: ["Plasma Bolt", "Plasma Fall", "Plasma Cutter", "Plasma Field", "Plasma Storm"] },
+  "fire+wind": { line: "Fire on the wind: it spins up whirls of flame that wander and spread.", skills: ["Ember Gust", "Fire Rain", "Flame Gale", "Fire Whirl", "Firestorm"] },
+  "earth+gravity": { line: "Stone that orbits: it lifts rock, then slams it down.", skills: ["Orbit Stone", "Gravity Boulder", "Rock Lance", "Rock Orbit", "Tectonic Crush"] },
+  "earth+water": { line: "Mud: it eats away at the base of trunks until they topple.", skills: ["Mud Ball", "Mudslide", "Mud Jet", "Sinkhole", "Landslide"] },
+  "earth+ice": { line: "Frozen ground: spikes of ice burst up and split the wood.", skills: ["Frost Stone", "Glacier Drop", "Ice Lance", "Frozen Ground", "Permafrost"] },
+  "earth+lightning": { line: "Charged iron: shards fly like rails and bore straight through.", skills: ["Rail Shard", "Iron Fall", "Rail Beam", "Magnet Field", "Magnetic Storm"] },
+  "earth+wind": { line: "Blown sand: it scours bark and leaves away layer by layer.", skills: ["Sand Blast", "Dune Fall", "Sand Jet", "Dust Devil", "Sandstorm"] },
+  "gravity+water": { line: "A whirlpool: it drags leaves and wood in and under.", skills: ["Tide Orb", "Water Well", "Undertow", "Whirlpool", "Maelstrom"] },
+  "gravity+ice": { line: "A comet's core: it freezes a wide patch, then shatters it.", skills: ["Ice Comet", "Comet Fall", "Frost Ray", "Cold Well", "Comet Shower"] },
+  "gravity+lightning": { line: "A quasar: columns of energy cut straight down through the tree.", skills: ["Ion Orb", "Pulsar", "Quasar Beam", "Ion Well", "Quasar"] },
+  "gravity+wind": { line: "A vacuum: it sucks leaves and loose wood toward its centre.", skills: ["Vacuum Orb", "Downburst", "Suction", "Vortex", "Black Gale"] },
+  "ice+water": { line: "Hail: a barrage of ice that freezes and chips at once.", skills: ["Hailstone", "Ice Floe", "Freezing Spray", "Frost Field", "Frozen Tide"] },
+  "lightning+water": { line: "Charged water: the current runs from tree to tree.", skills: ["Storm Bolt", "Thunder Rain", "Charged Torrent", "Storm Pool", "Tempest"] },
+  "water+wind": { line: "A waterspout: spinning water that strips and drowns the flames.", skills: ["Spray Shot", "Rain Burst", "Water Gale", "Waterspout", "Typhoon"] },
+  "ice+lightning": { line: "Light through ice: frozen wood catches the light and splinters.", skills: ["Prism Bolt", "Crystal Fall", "Aurora Beam", "Prism Field", "Aurora"] },
+  "ice+wind": { line: "Driving snow: everything freezes, and the frozen leaves tear away.", skills: ["Snow Shot", "Snow Slide", "Frost Gale", "Blizzard Field", "Whiteout"] },
+  "lightning+wind": { line: "A storm cloud: it drifts over and strikes again and again.", skills: ["Spark Gust", "Thunderfall", "Arc Gale", "Thundercloud", "Thunderhead"] },
+};
+
+/** the evolved skill a fusion fires for a hand sign */
+export function evolvedSkill(a: CharId, b: CharId, slot: number): Evolved {
+  const key = fusionKey(a, b);
+  const r = REACTIONS[key];
+  const name = r?.skills[slot] ?? `${CHAR[a].skills[slot].name} + ${CHAR[b].skills[slot].name}`;
+  return {
+    key,
+    slot,
+    name,
+    blurb: `${FORM[slot]} ${r?.line ?? ""}`.trim(),
+    cooldown: EVOLVED_COOLDOWN[slot],
+    words: [name.toLowerCase()],
+  };
+}
+
+/** the reaction in one line, for the picker */
+export const reactionLine = (a: CharId, b: CharId) => REACTIONS[fusionKey(a, b)]?.line ?? "";
+
+/** which of a fusion's skills a spoken phrase names, if any */
+export function evolvedSlotIn(a: CharId, b: CharId, phrase: string) {
+  const text = phrase.toLowerCase().replace(/\s+/g, " ");
+  for (let slot = 4; slot >= 0; slot--) if (text.includes(evolvedSkill(a, b, slot).words[0])) return slot;
+  return -1;
+}
+
 /* ── voice: one regex for every spoken word, longest first ── */
 
 export type Command = { kind: "skill"; id: SkillId } | { kind: "char"; id: CharId } | { kind: "evolve" };

@@ -60,8 +60,11 @@ import { createHands, type GestureReading } from "./hands";
 import {
   CHAR,
   CHARACTERS,
+  evolvedSkill,
+  evolvedSlotIn,
   FUSION_SECS,
   fusionName,
+  reactionLine,
   SIGN,
   SKILL,
   SLOT_GESTURES,
@@ -298,7 +301,7 @@ export function SpellGrove() {
             const sb = SKILL[also];
             setCaption({
               lead: `${fusionName(sk.char, sb.char)}:`,
-              name: `${sk.name} + ${sb.name}`,
+              name: evolvedSkill(sk.char, sb.char, sk.slot).name,
               color: CHAR[sk.char].color,
               color2: CHAR[sb.char].color,
               how: source.current,
@@ -393,6 +396,14 @@ export function SpellGrove() {
     voice.current = createVoice({
       onCommand,
       onHeard: (text, final) => setHeard({ text, final }),
+      evolvedIn: (text) => {
+        const f = api.current?.fused;
+        return f ? evolvedSlotIn(f.a, f.b, text) : -1;
+      },
+      onEvolved: (slot) => {
+        const f = api.current?.fused;
+        castSlot(slot, f ? `Heard “${evolvedSkill(f.a, f.b, slot).name}”` : "Heard");
+      },
       onState: (s, msg) => {
         if (s === "listening") setMic({ on: true, busy: false, msg: null });
         else if (s === "error") setMic((m) => ({ ...m, busy: false, msg: msg ?? null }));
@@ -403,7 +414,7 @@ export function SpellGrove() {
       },
     });
     voice.current.start();
-  }, [onCommand]);
+  }, [onCommand, castSlot]);
 
   const stopVoice = useCallback(() => {
     voice.current?.stop();
@@ -482,7 +493,7 @@ export function SpellGrove() {
     if (g === "Thumb_Down") return { sign: SIGN[g], does: `Back: ${CHAR[step(char, -1)].name}`, color: CHAR[step(char, -1)].color };
     const slot = SLOT_GESTURES.indexOf(g);
     if (slot < 0) return null;
-    if (fusionNow) return { sign: SIGN[g], does: `${CHAR[fusionNow.a].skills[slot].name} + ${CHAR[fusionNow.b].skills[slot].name}`, color: CHAR[fusionNow.a].color, slot };
+    if (fusionNow) return { sign: SIGN[g], does: evolvedSkill(fusionNow.a, fusionNow.b, slot).name, color: CHAR[fusionNow.a].color, slot };
     return { sign: SIGN[g], does: c.skills[slot].name, color: c.color, slot };
   })();
 
@@ -674,6 +685,7 @@ export function SpellGrove() {
                   const IconA = SKILL_ICON[sa.id];
                   const IconB = SKILL_ICON[sb.id];
                   const cd = fusion.cooldown[slot] ?? 0;
+                  const ev = evolvedSkill(fusion.a, fusion.b, slot);
                   return (
                     <button
                       key={slot}
@@ -683,8 +695,8 @@ export function SpellGrove() {
                       data-held={readingLabel?.slot === slot || undefined}
                       style={{ ["--spell" as string]: CHAR[fusion.a].color, ["--spell2" as string]: CHAR[fusion.b].color, ["--cd" as string]: cd }}
                       onClick={() => castSlot(slot, touch ? "Tapped" : "Clicked")}
-                      title={`${sa.name} + ${sb.name}. Sign ${SIGN[SLOT_GESTURES[slot]].toLowerCase()} or press ${slot + 1}.`}
-                      aria-label={`Cast ${sa.name} and ${sb.name}`}
+                      title={`${ev.name}: ${ev.blurb} Sign ${SIGN[SLOT_GESTURES[slot]].toLowerCase()} or press ${slot + 1}.`}
+                      aria-label={`Cast ${ev.name}`}
                     >
                       <span className="grove-slot-face">
                         <IconA className="grove-slot-icon grove-slot-icon-a" />
@@ -692,9 +704,7 @@ export function SpellGrove() {
                         {!touch && <span className="grove-slot-key">{slot + 1}</span>}
                         {cd > 0 && <span className="grove-slot-cd" aria-hidden="true" />}
                       </span>
-                      <span className="grove-slot-name">
-                        {sa.name} + {sb.name}
-                      </span>
+                      <span className="grove-slot-name">{ev.name}</span>
                       <span className="grove-slot-sign">{SIGN[SLOT_GESTURES[slot]]}</span>
                     </button>
                   );
@@ -751,7 +761,7 @@ export function SpellGrove() {
           {c.skills.map((s) => (
             <li key={s.id} data-on={readingLabel?.slot === s.slot || undefined}>
               <span>{SIGN[SLOT_GESTURES[s.slot]]}</span>
-              <b>{fusion ? `${CHAR[fusion.a].skills[s.slot].name} + ${CHAR[fusion.b].skills[s.slot].name}` : s.name}</b>
+              <b>{fusion ? evolvedSkill(fusion.a, fusion.b, s.slot).name : s.name}</b>
             </li>
           ))}
           <li>
@@ -829,9 +839,19 @@ export function SpellGrove() {
             </h2>
             <p className="grove-sub">
               {picker.length === 2
-                ? `${CHAR[picker[0]].name} + ${CHAR[picker[1]].name}: every sign fires both skills at once, harder, for ${FUSION_SECS} seconds.`
-                : "Pick two characters. Every sign will fire both of their skills at once."}
+                ? `${CHAR[picker[0]].name} + ${CHAR[picker[1]].name}. ${reactionLine(picker[0], picker[1])} Five new skills for ${FUSION_SECS} seconds.`
+                : "Pick two characters. Together they become something new, with five skills of its own."}
             </p>
+            {picker.length === 2 && (
+              <ol className="grove-evolved-list">
+                {[0, 1, 2, 3, 4].map((slot) => (
+                  <li key={slot}>
+                    <span>{SIGN[SLOT_GESTURES[slot]]}</span>
+                    <b>{evolvedSkill(picker[0], picker[1], slot).name}</b>
+                  </li>
+                ))}
+              </ol>
+            )}
             <div className="grove-pick-grid">
               {CHARACTERS.map((ch) => {
                 const Icon = CHAR_ICON[ch.id];

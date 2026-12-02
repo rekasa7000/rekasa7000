@@ -3,7 +3,7 @@ import { buildArms } from "./arms";
 import { Avatar } from "./avatars";
 import { GroveSfx } from "./audio";
 import { Chunk, Debris, Particles } from "./fx";
-import { CHAR, EVOLVE_VOXELS, FUSION_SECS, fusionName, SKILL, type CharId, type SkillId } from "./spells";
+import { CHAR, EVOLVE_VOXELS, evolvedSkill, FUSION_SECS, fusionKey, fusionName, SKILL, type CharId, type SkillId } from "./spells";
 import { BARK, FROZEN, LEAF, SPECIES, VoxelTree, type SpeciesKey } from "./tree";
 import { buildWorld, CLEARING, groundAt, type Plot } from "./world";
 import type { Mode, Sender } from "./net";
@@ -337,7 +337,19 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
   const fusedReady = [0, 0, 0, 0, 0];
   /** evolved casts hit harder */
   const power = () => (cur.local ? (fusion ? 1.3 : 1) : cur.power);
-  const tornadoes: { x: number; z: number; tx: number; tz: number; t: number; life: number; obj: THREE.Group; tick: number; by?: Caster }[] = [];
+  const tornadoes: {
+    x: number;
+    z: number;
+    tx: number;
+    tz: number;
+    t: number;
+    life: number;
+    obj: THREE.Group;
+    tick: number;
+    by?: Caster;
+    /** what an evolved whirl does as it goes: burn, drown, scour */
+    fx?: (p: THREE.Vector3) => void;
+  }[] = [];
   const wind = new THREE.Vector3();
   let windHold = 0;
   const timers: { at: number; fn: () => void }[] = [];
@@ -2018,6 +2030,513 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
     tornado: 0.6,
   };
 
+  /* ── evolved skills: two elements fused into one new thing ── */
+
+  /*
+   * A fused skill is not the two characters' skills fired together. Each fusion is a reaction:
+   * both elements act on the same spot (`VERB`), and the pair adds an effect of its own that
+   * neither has alone (`TWIST`): magma leaves burning pools, steam strips and scalds, frostfire
+   * freezes then cracks the wood with fire, a quasar cuts columns straight down. The hand sign
+   * picks the form it arrives in (`FORMS`): a bolt, a fall from the sky, a beam, a field, or the
+   * whole reaction as a cataclysm.
+   */
+
+  const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+  const tone = (id: CharId): { c0: V3; c1: V3; hex: number } => {
+    const own: Partial<Record<CharId, [V3, V3]>> = {
+      fire: [FIRE0, FIRE1],
+      water: [WATER, [0.1, 0.3, 0.6]],
+      ice: [ICEC, [0.4, 0.75, 0.95]],
+      lightning: [SPARK, [1, 0.7, 0.2]],
+      wind: [AIR, [0.6, 0.75, 0.7]],
+      gravity: [LILAC, [0.08, 0.04, 0.2]],
+      earth: [
+        [0.78, 0.62, 0.42],
+        [0.3, 0.22, 0.15],
+      ],
+    };
+    const [c0, c1] = own[id] ?? [lin(CHAR[id].hex), [0.2, 0.2, 0.2] as V3];
+    return { c0, c1, hex: CHAR[id].hex };
+  };
+  const bodyMat: Record<CharId, THREE.Material> = {
+    fire: mats.fire,
+    earth: mats.stone,
+    gravity: mats.voidCore,
+    water: mats.water,
+    ice: mats.ice,
+    lightning: mats.bolt,
+    wind: mats.air,
+  };
+
+  /** pull loose leaves and wood off near a point */
+  const stripNear = (p: THREE.Vector3, r: number, chance: number) => {
+    for (const s of near(p, r)) {
+      if (s.tree.puppet) continue;
+      const ids: number[] = [];
+      s.tree.sphere(p, r, (id) => {
+        if (s.tree.kind[id] !== BARK && Math.random() < chance) ids.push(id);
+      });
+      for (const id of ids) s.tree.removeCell(id);
+      fling(s.tree, ids, p, 4, r);
+    }
+  };
+  /** every frozen voxel near a point, broken */
+  const shatterAt = (p: THREE.Vector3, r: number) => {
+    for (const s of near(p, r)) fling(s.tree, s.tree.shatter(p, r * power()), p, 6, r);
+    burst(p, 40, 7, ICEC, [0.4, 0.75, 0.95], 0.12, 0.6, 9);
+    sfx.shatter();
+  };
+  /** sparks drawn in toward a point, as something gathers there */
+  const inward = (p: THREE.Vector3, r: number, n: number, c0: V3, c1: V3) => {
+    for (let i = 0; i < n; i++) {
+      tmp2.set(rnd(), rnd(), rnd()).normalize();
+      glowFx.emit(p.x + tmp2.x * r, p.y + tmp2.y * r, p.z + tmp2.z * r, -tmp2.x * r * 1.8, -tmp2.y * r * 1.8, -tmp2.z * r * 1.8, {
+        life: 0.5,
+        size: 0.16,
+        c0,
+        c1,
+        drag: 0,
+      });
+    }
+  };
+  /** the nearest standing trees to a point, as places to strike */
+  const nearestWood = (p: THREE.Vector3, n: number, within: number) =>
+    slots
+      .filter((s) => s.life !== "dead" && Math.hypot(s.tree.ox - p.x, s.tree.oz - p.z) < within)
+      .sort((x, y) => Math.hypot(x.tree.ox - p.x, x.tree.oz - p.z) - Math.hypot(y.tree.ox - p.x, y.tree.oz - p.z))
+      .slice(0, n)
+      .map(treePoint);
+
+  /** a whirl that wanders and does something on the way: fire, water, sand, a vacuum */
+  const whirl = (p: THREE.Vector3, life: number, mat: THREE.Material, fx: (q: THREE.Vector3) => void) => {
+    const g = new THREE.Group();
+    for (let y = 0; y < 10; y++) {
+      const ringG = new THREE.Group();
+      const r = 0.6 + y * 0.28;
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * Math.PI * 2;
+        ringG.add(cube(mat, [0.5 + y * 0.05, 0.55, 0.5 + y * 0.05], [Math.cos(ang) * r, 0, Math.sin(ang) * r]));
+      }
+      ringG.position.y = y * 0.8 + 0.3;
+      g.add(ringG);
+    }
+    g.position.set(p.x, groundAt(p.x, p.z), p.z);
+    g.scale.setScalar(0.01);
+    scene.add(g);
+    tornadoes.push({ x: p.x, z: p.z, tx: p.x + rnd(6), tz: p.z + rnd(6), t: 0, life, obj: g, tick: 0, fx });
+    sfx.gust();
+  };
+
+  /** a ring of tiles in both colours on the ground, for as long as a field lasts */
+  const zone = (p: THREE.Vector3, r: number, dur: number, a: CharId, b: CharId) => {
+    const g = new THREE.Group();
+    const ma = new THREE.MeshBasicMaterial({ color: CHAR[a].hex, transparent: true, opacity: 0.6, depthWrite: false });
+    const mb = new THREE.MeshBasicMaterial({ color: CHAR[b].hex, transparent: true, opacity: 0.6, depthWrite: false });
+    for (let i = 0; i < 30; i++) {
+      const ang = (i / 30) * Math.PI * 2;
+      g.add(cube(i % 2 ? ma : mb, [0.55, 0.1, 0.55], [Math.cos(ang) * r, 0.06, Math.sin(ang) * r]));
+    }
+    for (let i = 0; i < 14; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const d = Math.sqrt(Math.random()) * r * 0.85;
+      g.add(cube(i % 2 ? ma : mb, [0.4, 0.06, 0.4], [Math.cos(ang) * d, 0.04, Math.sin(ang) * d]));
+    }
+    g.position.set(p.x, groundAt(p.x, p.z), p.z);
+    scene.add(g);
+    transient.push({
+      obj: g,
+      t: 0,
+      dur,
+      tick: (k, o) => {
+        o.rotation.y = k * 1.5;
+        const f = Math.min(1, k * 8, (1 - k) / 0.15);
+        ma.opacity = mb.opacity = 0.6 * f;
+      },
+    });
+  };
+
+  /** a lingering pool on the ground that keeps acting on whatever stands in it */
+  const pool = (p: THREE.Vector3, r: number, dur: number, c: V3, every: number, tick: (q: THREE.Vector3) => void) => {
+    const base = v3(p.x, groundAt(p.x, p.z), p.z);
+    channel(dur, every, () => {
+      const ang = Math.random() * Math.PI * 2;
+      const d = Math.sqrt(Math.random()) * r;
+      const q = v3(base.x + Math.cos(ang) * d, base.y + 0.3 + Math.random() * 1.6, base.z + Math.sin(ang) * d);
+      for (let i = 0; i < 3; i++)
+        glowFx.emit(q.x + rnd(0.3), base.y + 0.1, q.z + rnd(0.3), rnd(0.2), 0.8 + Math.random(), rnd(0.2), { life: 0.7, size: 0.3, c0: c, c1: [c[0] * 0.4, c[1] * 0.4, c[2] * 0.4], drag: 1 });
+      tick(q);
+    });
+  };
+
+  /** each element's own action on a spot, at strength k */
+  const VERB: Record<CharId, (p: THREE.Vector3, k: number) => void> = {
+    fire: (p, k) => {
+      igniteAt(p, 1.5 * k, 0.75);
+      blastAt(p, 0.45 * k, 5);
+    },
+    earth: (p, k) => {
+      blastAt(p, 0.9 * k, 12);
+      puff(p, 4, 0.5 * k, 0.8, [0.45, 0.38, 0.3], [0.7, 0.62, 0.5]);
+    },
+    gravity: (p, k) => {
+      blastAt(p, 0.8 * k, 3, v3(0, -6, 0));
+      inward(p, 1.6 * k, 16, LILAC, [0.08, 0.04, 0.2]);
+    },
+    water: (p, k) => {
+      extinguishAt(p, 2.2 * k);
+      blastAt(p, 0.5 * k, 9);
+      stripNear(p, 2.4 * k, 0.2);
+      burst(p, 20, 5, WATER, [0.1, 0.3, 0.6], 0.12, 0.6, 9, false);
+    },
+    ice: (p, k) => {
+      freezeAt(p, 1.4 * k);
+      burst(p, 16, 4, ICEC, [0.4, 0.75, 0.95], 0.1, 0.6, 6);
+    },
+    lightning: (p, k) => {
+      blastAt(p, 0.55 * k, 7);
+      igniteAt(p, 0.9 * k, 0.35);
+      burst(p, 24, 7, SPARK, [1, 0.7, 0.2], 0.12, 0.4, 8);
+    },
+    wind: (p, k) => {
+      stripNear(p, 3.2 * k, 0.28);
+      blastAt(p, 0.4 * k, 10, flatDir().multiplyScalar(6));
+    },
+  };
+
+  /** what each pair does that neither element does alone */
+  const TWIST: Record<string, (p: THREE.Vector3, k: number) => void> = {
+    // Magma: a pool of lava that keeps burning and melting
+    "earth+fire": (p, k) => {
+      pool(p, 1.6 * k, 3 + k * 2, [1, 0.45, 0.1], 0.22, (q) => {
+        igniteAt(q, 1, 0.6);
+        blastAt(q, 0.32, 2);
+      });
+      flash(p, 0xff8a3d, 500, 0.6);
+    },
+    // Supernova: everything pulled in, then a burst of fire
+    "fire+gravity": (p, k) => {
+      inward(p, 3 * k, 60, [1, 0.85, 0.5], LILAC);
+      debris.impulse(p.x, p.y, p.z, 6 * k, 6);
+      later(0.45, () => {
+        explode(p, { r: 1.3 * k, force: 15, ignite: 2.8 * k, chance: 0.75, shake: 0.4 * k, boom: 0.9 * k, light: 1600, color: 0xffd27a, scorch: 2 * k });
+        ring(p, 0xffd27a, 7 * k, 0.5);
+      });
+    },
+    // Steam: a scalding cloud that strips leaves and softens bark
+    "fire+water": (p, k) => {
+      puff(p, 16, 1.6 * k, 1.7, [0.92, 0.94, 0.96], [0.75, 0.78, 0.8]);
+      stripNear(p, 2.8 * k, 0.45);
+      blastAt(p, 0.6 * k, 4);
+      sfx.splash();
+    },
+    // Frostfire: frozen, then set alight, then cracked
+    "fire+ice": (p, k) => {
+      freezeAt(p, 1.8 * k);
+      later(0.45, () => {
+        igniteAt(p, 1.8 * k, 0.9);
+        shatterAt(p, 1.8 * k);
+        puff(p, 8, 1, 1.2, [0.9, 0.94, 0.96], [0.7, 0.75, 0.8]);
+      });
+    },
+    // Plasma: arcs to the nearest wood, each arc catching fire
+    "fire+lightning": (p, k) => {
+      nearestWood(p, 3, 9 + 4 * k).forEach((q, i) =>
+        later(i * 0.1, () => {
+          arc(p, q, 0.1);
+          blastAt(q, 0.55 * k, 8);
+          igniteAt(q, 1.3, 0.85);
+          burst(q, 24, 6, [1, 0.8, 0.95], FIRE1, 0.12, 0.4, 8);
+        }),
+      );
+      sfx.thunder();
+    },
+    // Firestorm: a whirl of flame that wanders and lights what it touches
+    "fire+wind": (p, k) =>
+      whirl(p, 1.8 + 1.4 * k, mats.fire, (q) => {
+        igniteAt(q, 1.8, 0.35);
+        fxHooks.flame(q.x, q.y, q.z, true);
+      }),
+    // Tectonic: rock lifted, then slammed back down
+    "earth+gravity": (p, k) => {
+      debris.impulse(p.x, p.y - 1, p.z, 5 * k, 12, v3(0, 1, 0));
+      inward(p, 2 * k, 30, [0.7, 0.6, 0.5], LILAC);
+      later(0.6, () => {
+        blastAt(p, 1.2 * k, 16, v3(0, -14, 0));
+        ring(p, 0x9a86d6, 6 * k, 0.45);
+        sfx.boom(0.8 * k);
+        addShake(0.4 * k, p);
+      });
+    },
+    // Quagmire: mud that eats into the base of the nearest trunks
+    "earth+water": (p, k) => {
+      for (const s of near(p, 6 * k)) {
+        const tr = s.tree;
+        const toward = v3(p.x - tr.ox, 0, p.z - tr.oz).normalize().multiplyScalar(tr.trunkRadius * 0.6);
+        const base = v3(tr.ox + toward.x, 0.6, tr.oz + toward.z);
+        blastAt(base, 0.8 * k, 5);
+        puff(base, 6, 0.6, 1, [0.32, 0.24, 0.16], [0.45, 0.36, 0.25]);
+      }
+      sfx.splash();
+    },
+    // Permafrost: spikes of ice burst up out of the ground
+    "earth+ice": (p, k) => {
+      const g0 = groundAt(p.x, p.z);
+      for (let i = 0; i < 3; i++) {
+        const q = v3(p.x + rnd(1.5 * k), g0, p.z + rnd(1.5 * k));
+        later(i * 0.08, () => {
+          for (let y = 0; y < 4; y++) {
+            const c = v3(q.x, g0 + 0.4 + y * 0.8, q.z);
+            freezeAt(c, 0.9 * k);
+            blastAt(c, 0.35 * k, 8, v3(0, 10, 0));
+          }
+          burst(q, 30, 6, ICEC, [0.4, 0.75, 0.95], 0.14, 0.7, 4);
+        });
+      }
+      sfx.frost();
+    },
+    // Magnetite: a rail that bores straight through
+    "earth+lightning": (p, k) => {
+      const from = handWorld(v3());
+      const dir = p.clone().sub(from).normalize();
+      const end = p.clone().addScaledVector(dir, 4 + 2 * k);
+      carve(p.clone().addScaledVector(dir, -0.5), end, 0.32 * k + 0.15, 9);
+      arc(from, end, 0.08, 0.25);
+      igniteAt(end, 1, 0.5);
+    },
+    // Sandstorm: sand that scours many small patches at once
+    "earth+wind": (p, k) => {
+      for (let i = 0; i < 7; i++) {
+        const q = p.clone().add(v3(rnd(1.8 * k), rnd(1.8 * k), rnd(1.8 * k)));
+        later(i * 0.05, () => {
+          blastAt(q, 0.3 * k, 6);
+          puff(q, 2, 0.3, 0.7, [0.85, 0.72, 0.5], [0.7, 0.6, 0.45]);
+        });
+      }
+      stripNear(p, 2.4 * k, 0.25);
+    },
+    // Maelstrom: a whirlpool that drags leaves in and drowns fire
+    "gravity+water": (p, k) =>
+      whirl(p, 1.6 + 1.2 * k, mats.water, (q) => {
+        stripNear(q, 2.4, 0.18);
+        extinguishAt(q, 3);
+      }),
+    // Comet: a wide freeze, then it all shatters
+    "gravity+ice": (p, k) => {
+      freezeAt(p, 2.2 * k);
+      inward(p, 2 * k, 30, ICEC, LILAC);
+      later(0.4, () => shatterAt(p, 2.2 * k));
+    },
+    // Quasar: a column of energy cut straight down
+    "gravity+lightning": (p, k) => {
+      const top = v3(p.x, p.y + 6 * k, p.z);
+      const bottom = v3(p.x, groundAt(p.x, p.z) + 0.3, p.z);
+      arc(top, bottom, 0.18, 0.35);
+      for (let y = bottom.y; y < top.y; y += 0.7) blastAt(v3(p.x, y, p.z), 0.45 * k, 6);
+      flash(p, 0xd6c8ff, 900, 0.3);
+      sfx.thunder();
+    },
+    // Vortex: a vacuum that sucks leaves and loose wood toward it
+    "gravity+wind": (p, k) =>
+      whirl(p, 1.6 + 1.2 * k, mats.plate, (q) => {
+        stripNear(q, 3, 0.25);
+        inward(q, 2.5, 10, AIR, LILAC);
+      }),
+    // Tundra: a barrage of hail
+    "ice+water": (p, k) => {
+      for (let i = 0; i < 6 + Math.round(2 * k); i++) {
+        const q = p.clone().add(v3(rnd(2 * k), 0, rnd(2 * k)));
+        const top = topAt(q.x, q.z, 2);
+        if (top) q.copy(top);
+        later(i * 0.07, () =>
+          drop(q, 0.25, mats.iceBlock, 34, (h) => {
+            freezeAt(h, 0.7);
+            blastAt(h, 0.3, 6);
+          }),
+        );
+      }
+    },
+    // Tempest: the current runs from tree to tree
+    "lightning+water": (p, k) => {
+      let prev = p.clone();
+      nearestWood(p, 2 + Math.round(2 * k), 22).forEach((q, i) => {
+        const a0 = prev.clone();
+        later(i * 0.12, () => {
+          arc(a0, q, 0.1);
+          blastAt(q, 0.6 * k, 8);
+          stripNear(q, 1.8, 0.3);
+          burst(q, 20, 6, WATER, SPARK, 0.12, 0.4, 8);
+        });
+        prev = q;
+      });
+      sfx.thunder();
+    },
+    // Typhoon: a waterspout that strips and puts fires out
+    "water+wind": (p, k) =>
+      whirl(p, 1.8 + 1.2 * k, mats.water, (q) => {
+        stripNear(q, 2.8, 0.22);
+        extinguishAt(q, 3);
+      }),
+    // Aurora: frozen wood catches the light and splinters
+    "ice+lightning": (p, k) => {
+      freezeAt(p, 1.7 * k);
+      later(0.3, () => {
+        for (let i = 0; i < 3; i++) {
+          const q = p.clone().add(v3(rnd(1.6 * k), rnd(1.6 * k), rnd(1.6 * k)));
+          arc(p, q, 0.07, 0.3);
+          shatterAt(q, 1.1 * k);
+        }
+        burst(p, 50, 5, [0.6, 1, 0.8], [0.6, 0.4, 1], 0.14, 0.9, 1);
+      });
+    },
+    // Whiteout: everything frozen, and the frozen leaves torn away
+    "ice+wind": (p, k) => {
+      freezeAt(p, 2 * k);
+      later(0.3, () => stripNear(p, 2.8 * k, 0.4));
+      puff(p, 12, 1.6 * k, 1.4, [0.95, 0.97, 1], [0.8, 0.85, 0.9]);
+    },
+    // Thunderhead: a cloud overhead that strikes again and again
+    "lightning+wind": (p, k) => {
+      const n = 2 + Math.round(k);
+      for (let i = 0; i < n; i++) later(0.2 + i * 0.35, () => strike(p.x + rnd(2.5 * k), p.z + rnd(2.5 * k), i === n - 1 && k > 1.5));
+    },
+  };
+
+  /** the reaction on a spot: both elements, then the pair's own effect */
+  const react = (a: CharId, b: CharId, p: THREE.Vector3, k: number) => {
+    VERB[a](p, k);
+    VERB[b](p, k);
+    TWIST[fusionKey(a, b)]?.(p, k);
+  };
+
+  /** two-tone cubes for a fused body */
+  const fusedBody = (a: CharId, b: CharId, size: number) => {
+    const g = new THREE.Group();
+    g.add(cube(bodyMat[a], size));
+    for (let i = 0; i < 6; i++) g.add(cube(i % 2 ? bodyMat[b] : bodyMat[a], size * 0.55, [rnd(size * 0.6), rnd(size * 0.6), rnd(size * 0.6)]));
+    return g;
+  };
+  const fusedTrail = (a: CharId, b: CharId, size: number) => {
+    const ta = tone(a);
+    const tb = tone(b);
+    return (p: THREE.Vector3) => {
+      for (let i = 0; i < 3; i++) {
+        const t2 = i % 2 ? tb : ta;
+        glowFx.emit(p.x + rnd(0.15), p.y + rnd(0.15), p.z + rnd(0.15), rnd(0.4), rnd(0.4) + 0.2, rnd(0.4), {
+          life: 0.5,
+          size,
+          grow: 0.4,
+          c0: t2.c0,
+          c1: t2.c1,
+          drag: 2,
+        });
+      }
+    };
+  };
+
+  /** the five forms, one per hand sign */
+  const FORMS: ((a: CharId, b: CharId, aim: Aim) => void)[] = [
+    // palm: one fused bolt
+    (a, b, aim) => {
+      const start = handWorld(v3());
+      const g = fusedBody(a, b, 0.28);
+      g.position.copy(start);
+      launch({
+        pos: start,
+        vel: aim.point.clone().sub(start).normalize().multiplyScalar(30),
+        target: aim.point,
+        obj: g,
+        spin: 8,
+        lightColor: CHAR[a].hex,
+        lightI: 70,
+        trail: fusedTrail(a, b, 0.32),
+        hit: (p) => {
+          react(a, b, p, 1);
+          flash(p, CHAR[b].hex, 450, 0.3);
+          addShake(0.15, p);
+          sfx.boom(0.45);
+        },
+      });
+      sfx.whoosh();
+    },
+    // fist: a fused body from the sky
+    (a, b, aim) => {
+      const f = flatDir();
+      const start = aim.point.clone().addScaledVector(f, 8).add(v3(rnd(6), 48, rnd(6)));
+      const g = fusedBody(a, b, 1.1);
+      g.scale.setScalar(1.6);
+      g.position.copy(start);
+      launch({
+        pos: start,
+        vel: aim.point.clone().sub(start).normalize().multiplyScalar(38),
+        target: aim.point,
+        obj: g,
+        spin: 3,
+        lightColor: CHAR[a].hex,
+        lightI: 400,
+        trail: fusedTrail(a, b, 1),
+        hit: (p) => {
+          react(a, b, p, 1.8);
+          explode(p, { r: 1.2, force: 12, shake: 0.9, boom: 1.4, light: 2000, color: CHAR[a].hex });
+          ring(p, CHAR[a].hex, 12, 0.6);
+          ring(p, CHAR[b].hex, 8, 0.8);
+          cb.onFlash(CHAR[b].color, 0.2);
+          world.startle(p.x, p.z, 1);
+        },
+      });
+      sfx.whoosh();
+      later(0.3, () => sfx.whoosh());
+    },
+    // point: a beam you sweep, alternating the two elements, with the reaction now and then
+    (a, b) => {
+      const ta = tone(a);
+      const tb = tone(b);
+      const twist = TWIST[fusionKey(a, b)];
+      stream(1.8, 26, ta.c0, tb.c0, 0.34, true, (p, _dir, tick) => {
+        VERB[tick % 2 ? b : a](p, 0.45);
+        if (tick % 9 === 5) twist?.(p, 0.55);
+      });
+      sfx.whoosh();
+    },
+    // peace: a field that keeps working on whatever stands in it
+    (a, b, aim) => {
+      const p = aim.point.clone();
+      const ground = v3(p.x, groundAt(p.x, p.z), p.z);
+      const R = 3.4 * power();
+      zone(ground, R, 5.5, a, b);
+      TWIST[fusionKey(a, b)]?.(p, 1);
+      let n = 0;
+      channel(5.5, 0.28, () => {
+        const ang = Math.random() * Math.PI * 2;
+        const d = Math.sqrt(Math.random()) * R;
+        const q = v3(ground.x + Math.cos(ang) * d, ground.y + 0.5 + Math.random() * 5, ground.z + Math.sin(ang) * d);
+        VERB[n++ % 2 ? b : a](q, 0.6);
+      });
+      sfx.rumble(1.5);
+    },
+    // rock: the whole reaction, then a rain of it all around
+    (a, b, aim) => {
+      const p = aim.point.clone();
+      react(a, b, p, 2.4);
+      ring(p, CHAR[a].hex, 18, 0.9);
+      ring(p, CHAR[b].hex, 12, 1.1);
+      flash(p, CHAR[a].hex, 2600, 0.7);
+      cb.onFlash(CHAR[b].color, 0.35);
+      addShake(1, p);
+      sfx.boom(1.6);
+      sfx.rumble(2.5);
+      for (let i = 0; i < 9; i++)
+        later(0.4 + i * 0.22, () => {
+          const q = p.clone().add(v3(rnd(7), 0, rnd(7)));
+          const top = topAt(q.x, q.z, 3);
+          q.copy(top ?? v3(q.x, groundAt(q.x, q.z), q.z));
+          drop(q, 0.7, bodyMat[i % 2 ? b : a], 32, (h) => react(a, b, h, 1));
+        });
+    },
+  ];
+
+  /** fire the evolved skill for a fusion and a sign, as whoever is casting now */
+  const castEvolved = (a: CharId, b: CharId, slot: number, at: Aim) => FORMS[slot]?.(a, b, at);
+
   const setCharacter = (id: CharId) => {
     char = id;
     if (!fusion) arms.setCharacter(id);
@@ -2314,13 +2833,14 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
 
   /* ── spells crossing the network ── */
 
-  const shareCast = (ids: SkillId[], fz: [CharId, CharId] | null) => {
-    if (role === "host") session?.toAll({ t: "cast", by: me.id, ids, fz });
-    else if (role === "guest") session?.toHost({ t: "cast", ids, fz });
+  const shareCast = (ids: SkillId[], fz: [CharId, CharId] | null, fs?: number) => {
+    if (role === "host") session?.toAll({ t: "cast", by: me.id, ids, fz, fs });
+    else if (role === "guest") session?.toHost({ t: "cast", ids, fz, fs });
   };
+  const asSlot = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >= 0 && v < 5 ? v : undefined);
 
   /** another player's spell: for real on the host, to look at on a guest */
-  const castRemote = (r: Remote, ids: SkillId[], fz: [CharId, CharId] | null) => {
+  const castRemote = (r: Remote, ids: SkillId[], fz: [CharId, CharId] | null, fs?: number) => {
     if (!r.alive || !ids.length) return;
     r.power = fz ? 1.3 : 1;
     aimFrom(r);
@@ -2328,6 +2848,13 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
     withCaster(r, () => {
       const c = lin(CHAR[SKILL[ids[0]].char].hex);
       burst(r.hand.clone(), 14, 1.6, c, [c[0] * 0.3, c[1] * 0.3, c[2] * 0.3], 0.06, 0.4, 0);
+      if (fz && fs !== undefined) {
+        later(0.12, () => {
+          aimFrom(r);
+          castEvolved(fz[0], fz[1], fs, aim());
+        });
+        return;
+      }
       later(0.12, () => {
         aimFrom(r);
         SKILLS[ids[0]](aim());
@@ -2455,9 +2982,10 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
       const r = remotes.get(id);
       const ids = asSkills(m.ids);
       const fz = asPair(m.fz);
+      const fs = asSlot(m.fs);
       if (r && r.alive && ids.length) {
-        castRemote(r, ids, fz);
-        session?.toAll({ t: "cast", by: id, ids, fz }, false, id);
+        castRemote(r, ids, fz, fs);
+        session?.toAll({ t: "cast", by: id, ids, fz, fs }, false, id);
       }
     }
   };
@@ -2520,7 +3048,7 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
         break;
       case "cast": {
         const r = remotes.get(num(m.by));
-        if (r) castRemote(r, asSkills(m.ids), asPair(m.fz));
+        if (r) castRemote(r, asSkills(m.ids), asPair(m.fz), asSlot(m.fs));
         break;
       }
       case "hit": {
@@ -2656,7 +3184,7 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
       const pair: [CharId, CharId] = [fusion.a, fusion.b];
       const sa = CHAR[fusion.a].skills[slot];
       const sb = CHAR[fusion.b].skills[slot];
-      fusedReady[slot] = t + Math.max(sa.cooldown, sb.cooldown) * 0.85;
+      fusedReady[slot] = t + evolvedSkill(fusion.a, fusion.b, slot).cooldown;
       stats.casts++;
       cb.onCast(sa.id, sb.id);
       sfx.unlock();
@@ -2670,9 +3198,8 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
         const col = lin(CHAR[c].hex);
         burst(h, 14, 1.6, col, [col[0] * 0.3, col[1] * 0.3, col[2] * 0.3], 0.06, 0.4, 0);
       }
-      later(0.12, () => SKILLS[sa.id](aim()));
-      later(0.2, () => SKILLS[sb.id](aim()));
-      shareCast([sa.id, sb.id], pair);
+      later(0.12, () => castEvolved(pair[0], pair[1], slot, aim()));
+      shareCast([sa.id, sb.id], pair, slot);
       return true;
     },
     get fused() {
@@ -3114,6 +3641,7 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
       if (tw.tick > 0.1) {
         tw.tick = 0;
         hurt(new THREE.Vector3(tw.x, groundAt(tw.x, tw.z) + 1, tw.z), 2.6, 2.4);
+        tw.fx?.(new THREE.Vector3(tw.x, groundAt(tw.x, tw.z) + 1.5 + Math.random() * 4, tw.z));
         const pw = power();
         for (let y = 0.8; y < 10; y += 1.8) {
           const c = new THREE.Vector3(tw.x, y, tw.z);
@@ -3392,7 +3920,7 @@ export function createGrove(canvas: HTMLCanvasElement, wrap: HTMLElement, cb: Gr
               left: Math.max(0, fusion.until - t),
               cooldown: fusedReady.map((r, slot) => {
                 const f = fusion!;
-                const cd = Math.max(CHAR[f.a].skills[slot].cooldown, CHAR[f.b].skills[slot].cooldown) * 0.85;
+                const cd = evolvedSkill(f.a, f.b, slot).cooldown;
                 return Math.max(0, (r - t) / cd);
               }),
             }

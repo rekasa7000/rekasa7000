@@ -4878,6 +4878,35 @@ body:has(.grove-root) .crt-overlay {
   margin-top: 1rem;
 }
 
+/* the five skills a fusion brings, one per sign */
+.grove-evolved-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: 0.35rem 0.75rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.grove-evolved-list li {
+  display: grid;
+  gap: 0.05rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--g-line);
+}
+
+.grove-evolved-list span {
+  font-family: var(--stack-mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--g-dim);
+}
+
+.grove-evolved-list b {
+  font-size: 0.9375rem;
+}
+
 .grove-pick {
   display: flex;
   flex-direction: column;

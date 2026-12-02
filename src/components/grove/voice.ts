@@ -41,6 +41,9 @@ export function voiceSupported() {
 export function createVoice(cb: {
   onCommand: (cmd: Command, word: string) => void;
   onHeard: (text: string, final: boolean) => void;
+  /** while evolved: which of the fusion's skills a phrase names, or -1 */
+  evolvedIn?: (text: string) => number;
+  onEvolved?: (slot: number) => void;
   onState: (s: VoiceState, msg?: string) => void;
 }) {
   const w = window as unknown as { SpeechRecognition?: RecognitionCtor; webkitSpeechRecognition?: RecognitionCtor };
@@ -65,6 +68,13 @@ export function createVoice(cb: {
         const text = r[0].transcript.trim();
         if (!text) continue;
         cb.onHeard(text, r.isFinal);
+        const slot = cb.evolvedIn?.(text) ?? -1;
+        if (slot >= 0) {
+          // an evolved skill's name wins over any base skill word inside it
+          if (!fired.has(i)) cb.onEvolved?.(slot);
+          fired.set(i, Number.MAX_SAFE_INTEGER);
+          continue;
+        }
         const found = commandsInPhrase(text);
         const done = fired.get(i) ?? 0;
         for (let k = done; k < found.length; k++) cb.onCommand(found[k].cmd, found[k].word);
