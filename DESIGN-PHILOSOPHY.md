@@ -13,6 +13,11 @@ them disagree, fix whichever is wrong. Don't let them drift.
 tokens in [globals.css](src/app/globals.css), are the brand. Nothing here adds
 a hue. Everything below is about how much of each to spend, and where.
 
+**This is also the house philosophy.** Since 2026-12-08 every product under
+the rekasa7000 name follows it, not only this site. [The house
+style](#the-house-style) says what every product inherits and what each one
+chooses for itself.
+
 ---
 
 ## Lineage: where this document came from
@@ -24,6 +29,7 @@ a hue. Everything below is about how much of each to spend, and where.
 | 2026-12-02 | The direction is chosen: akosi-style abundance with a budget, on a lineage of the site's own: the **seed packet** and the **herbarium label**. This document is written; the home page is rebuilt against it. |
 | 2026-12-02 | During the rebuild the owner keeps the guestbook ("Plant a flower") on the home page so he can see who visits, and asks that every flower carry a name. The live cursors stay too: they are people, not ornament (see principle 6). |
 | 2026-12-02 | The owner finds the site carries too many generated images while the two games he built sit at the bottom as links. The painted plates and Carlos portraits are retired. Every front becomes a **voxel diorama built in code** with the Spell Grove's kit and palette, one per case study, with the mechanism the project performs as its one moving part. The home front becomes the **visitors' garden**, where every guestbook flower grows under its planter's name. Carlos is rebuilt in voxels. The site draws its own pictures, which is itself proof of the craft. |
+| 2026-12-08 | The owner asks for one uniform design across the products under the rekasa7000 name. Reading the four written systems side by side shows they already share one idea under four names: akosi's *hare* and *ke*, rezorb's *loud shell, quiet cargo*, this site's *front and back*, and rewire's near-empty drill screen. Front and back is chosen as the house style: it is the newest, it already holds the best rules of akosi and RevEarth, and rehearse already inherits its colors. akosi music and RevEarth stay separate brands. This document becomes the house master, and rewire is the first product rewritten against it. |
 
 The lesson is the one akosi already learned: abundance is fine, but only with
 an order. A page where everything is decorated has no front and no back.
@@ -92,9 +98,75 @@ the other.
 
 ---
 
+## The house style
+
+One brand, many products. A visitor who meets two of them should know they
+come from the same hand: the same three colors, the same three typefaces, the
+same split between a front that celebrates and a back that works. Each product
+keeps its own story; none keeps its own palette.
+
+### Who is in the house
+
+| Product | Its front metaphor | What orange marks | Status |
+|---|---|---|---|
+| This site | The seed packet and the herbarium label | The primary door | Source of the house style |
+| rewire | The copper wire, and the patina it grows with use | Your voice: the timer on your turn, the live waveform, the primary button | Aligned 2026-12-08 |
+| rehearse | The marked-up script | The pause and emphasis markers | Palette aligned. Uses four type families (Anton, Space Grotesk, Space Mono, Fraunces), which breaks principle 7 |
+| rezorb | Space and orbit | Not yet chosen | Not aligned: its own magenta and violet palette and fonts |
+| rekap, rebudget, reliva | Not yet chosen | Not yet chosen | No design written yet. Each joins when it gets one |
+
+**Outside the house:** akosi music (*kazari*) and RevEarth (*shibui*) are
+separate brands with their own palettes and philosophies. The house borrows
+their rules, never their looks.
+
+### What every product inherits
+
+1. **The palette, exactly.** Deep teal `#013230`, cream `#f3ebdd`, orange
+   `#ff6a1f` (and `#e8540f` by day, for orange marks on cream), with the role
+   values in [DESIGN.md](DESIGN.md). A product may use the functional roles
+   (signal green for success) for state, never for decoration. No product adds
+   a hue to its interface. Illustration may carry its own colors, but only
+   inside the illustration, as the voxel palette does here.
+2. **Dark is the signature.** Teal ground and cream ink; light theme inverts
+   it to cream paper and teal ink.
+3. **Three typefaces.** Anton for display, Archivo for text, Courier Prime for
+   labels and figures. Products that run offline bundle them.
+4. **Front and back,** and principles 2 to 9 below, with their tests.
+5. **The wordmark pattern.** The product name in lowercase, set in the
+   typewriter face, with its mark in orange on a deep-teal tile to its left.
+6. **Plain words.** Short sentences, second person, no hype. Every number says
+   what it measures and over what period.
+7. **The accessibility floor.** Text at least 4.5:1, large text and controls
+   at least 3:1, in both themes. `prefers-reduced-motion` is honored. Color is
+   never the only signal. Watch two known pairs: deep teal on `#e8540f` is
+   3.80:1 and signal green `#1f7a55` on cream is 4.46:1, so both fail for small
+   text. Put small text on `#ff6a1f` (4.89:1) and small success text on raised
+   paper (4.91:1). This site's light-theme primary door still uses the first
+   pair and needs that fix.
+
+### What each product chooses
+
+Each product writes a short `DESIGN-PHILOSOPHY.md` of its own that links here
+and answers six things, and nothing else:
+
+1. **Its front and its back:** which screens or regions are which.
+2. **Its front metaphor:** a real object or tradition, researched the way the
+   seed packet is above. Not a costume.
+3. **The one thing orange marks.**
+4. **Its ambient moment,** or that it has none.
+5. **Its own principles,** each with a test.
+6. **Its exceptions to a house rule,** each named with a reason, the way the
+   live cursors are named in principle 6.
+
+---
+
 ## Principles
 
 Each principle has a test. A page that fails a test is not finished.
+
+Principles 2 to 9 are house rules: every product follows them, reading
+"page" as "screen" where it is an app. Principles 1 and 10, and the
+live-cursor exception in 6, belong to this site only.
 
 1. **Proof before personality.** The first viewport says who Regee is, what he
    leads now, what he has shipped, and how to reach him. The illustration sits
@@ -183,3 +255,7 @@ Each principle has a test. A page that fails a test is not finished.
   highlight and one ambient moment per view.
 - RevEarth, `DESIGN-PHILOSOPHY.md`: honest numbers, plain words, three
   typefaces.
+- rezorb, `DESIGN.md`: *loud shell, quiet cargo*, the same split under a
+  fourth name.
+- rewire, `docs/DESIGN-PHILOSOPHY.md`: the first product written against the
+  house style.
